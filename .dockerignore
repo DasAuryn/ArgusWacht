@@ -13,6 +13,7 @@
 !docs/licenses/go-qrcode.txt
 !docs/licenses/purego.txt
 !internal/gpu/kernel/event_forward.cl
+!internal/serverupdate/server.pub
 !*.go
 !internal/**/*.go
 **/*_test.go
