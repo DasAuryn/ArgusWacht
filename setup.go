@@ -233,7 +233,8 @@ func (w setupWizard) validate(c *installation, bundle []byte) error {
 
 // Keep the upload in memory. Publish only validated credentials and make
 // installation.json the final commit point before starting the selected role.
-func (w setupWizard) save(c installation, bundle []byte) error {
+func (w setupWizard) save(c installation, bundle []byte) (err error) {
+	c.Owner = c.initialOwner()
 	if err := w.validate(&c, bundle); err != nil {
 		return err
 	}
@@ -244,7 +245,8 @@ func (w setupWizard) save(c installation, bundle []byte) error {
 	}
 	defer os.RemoveAll(lock)
 	final := filepath.Join(w.dir, "installation.json")
-	if exists(final) || !exists(filepath.Join(private, "setup-pending")) {
+	state := filepath.Join(w.dir, "state")
+	if exists(final) || exists(state) || !exists(filepath.Join(private, "setup-pending")) {
 		return errors.New("Rolle ist bereits eingerichtet")
 	}
 	tmp := filepath.Join(lock, "installation.json")
@@ -275,10 +277,26 @@ func (w setupWizard) save(c installation, bundle []byte) error {
 			return err
 		}
 	}
-	if err := os.Rename(tmp, final); err != nil {
-		if installed != "" {
-			os.RemoveAll(installed)
+	// Only roll back identities installed here. Docker reuses its setup TLS identity.
+	defer func() {
+		if err != nil && installed != "" {
+			err = errors.Join(err, os.RemoveAll(installed))
 		}
+	}()
+	if c.Role == "server" {
+		if err := os.Mkdir(state, 0700); err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				err = errors.Join(err, os.RemoveAll(filepath.Join(state, "users")), os.Remove(state))
+			}
+		}()
+		if err := initializeOwner(private, c.Owner); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(tmp, final); err != nil {
 		return err
 	}
 	if c.Role == "client" {

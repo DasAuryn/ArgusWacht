@@ -60,7 +60,19 @@ if [ "$mode" = --repair ] || [ "$mode" = --update-client ]; then
 else
     [ ! -e "$unit" ] && [ ! -L "$unit" ] || fail "Dienst bereits eingerichtet."
     [ "$(systemctl show -p LoadState --value "$name.service")" = not-found ] || fail "Dienst vorhanden oder systemd nicht erreichbar."
-    [ -d state ] && [ ! -L state ] && [ -z "$(find state -mindepth 1 -print -quit)" ] || fail "Dienst nur vor dem ersten Start einrichten."
+    if [ "$role" = server ]; then
+        # A fresh server has just the private account database. Never hand
+        # over a running installation, a link or any extra state files.
+        bad=$(find state ! \( \
+            \( -type d -perm 0700 \( -path state -o -path state/users \) \) -o \
+            \( -type f -perm 0600 -links 1 -path state/users/users.sqlite \) \
+            \) -print -quit)
+        [ -z "$bad" ] && [ -s state/users/users.sqlite ] &&
+            [ "$(stat -c %u state/users)" = 0 ] && [ "$(stat -c %u state/users/users.sqlite)" = 0 ] ||
+            fail "Zentrale nur vor dem ersten Start mit frischer Benutzerdatenbank einrichten."
+    else
+        [ -d state ] && [ ! -L state ] && [ -z "$(find state -mindepth 1 -print -quit)" ] || fail "Dienst nur vor dem ersten Start einrichten."
+    fi
     for path in monitor smart-psa.service installation.json private state; do
         [ ! -L "$path" ] && [ "$(stat -c %u "$path")" = 0 ] || fail "Frische Installation als root erforderlich."
     done
@@ -99,6 +111,9 @@ else
         chmod 0400 "$file"
         chown "$uid" "$file"
     done
+    if [ "$role" = server ]; then
+        chown "$uid" state/users/users.sqlite state/users
+    fi
     chown "$uid" state
     chmod 0700 state
     (

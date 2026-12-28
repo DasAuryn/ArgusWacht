@@ -73,14 +73,10 @@ func runInstallation(ctx context.Context, root string, windowsService bool, out 
 			return updates.Run(ctx, root, c.Server, tlsConfig, strings.TrimSpace(versionFile), build, log, ready,
 				func(ctx context.Context, signal func()) error { return group.run(ctx, log, signal) })
 		}
-		password, err := privateFile(filepath.Join(private, "admin-password.txt"), 1024)
-		if err != nil || len(strings.TrimSpace(string(password))) < 16 {
-			return errors.New("Admin-Passwortdatei unter private/admin-password.txt und Zugriffsrechte prüfen (mindestens 16 Zeichen)")
-		}
 		command := []string{"serve", "-config", "", "-listen", c.Server, "-web", strconv.Itoa(c.Web),
 			"-identity", filepath.Join(private, "server"), "-state", state}
 		command = optionalInputs(command, private)
-		return runCommand(ctx, command, out, &installedServer{password: strings.TrimSpace(string(password)), ready: ready})
+		return runCommand(ctx, command, out, &installedServer{owner: c.Owner, ready: ready})
 	}
 	if windowsService {
 		return runInstalledWindows(c.Role, start)

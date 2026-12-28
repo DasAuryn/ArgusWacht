@@ -27,14 +27,20 @@ docker compose -f compose.yaml -f compose.client.yaml up -d --no-build --pull ne
 
 ## Verwalten und prüfen
 
-Die Weboberfläche im Beispiel unter `https://192.168.10.20:8788/` öffnen. Den SHA-256-Fingerabdruck im Browser mit dem am Docker-Host ermittelten Wert vergleichen. Erst danach mit `admin` und dem angezeigten Passwort anmelden. Die Befehle in einem geschützten Terminal ausführen.
+Die Weboberfläche im Beispiel unter `https://192.168.10.20:8788/` öffnen. Den SHA-256-Fingerabdruck im Browser mit dem am Docker-Host ermittelten Wert vergleichen. Erst danach für die Ersteinrichtung mit `admin` und dem angezeigten Passwort anmelden. Die Befehle in einem geschützten Terminal ausführen.
 
 ```sh
 docker compose exec -T server cat private/server/cert.pem | openssl x509 -noout -fingerprint -sha256
 docker compose exec -T server cat private/admin-password.txt
 ```
 
-Rolle auswählen und den Assistenten abschließen. Für einen Client werden die Adresse der Zentrale und das individuelle Zertifikat-ZIP benötigt. Kontakt und Protokollzugriff in der Zentrale kontrollieren. Für externe Benachrichtigungen getrennte Testempfänger verwenden. Die Freigaben auf die vorgesehenen Verwaltungsgeräte, Clients und Mobilgeräte begrenzen.
+Für die **Zentrale** den Namen des Inhabers (Owner) wählen und den Assistenten abschließen. Mit diesem Namen und dem Erstpasswort anmelden. Unter **Benutzer** das Passwort ändern und persönliche Konten anlegen. Für einen **Client** werden die Adresse der Zentrale und das individuelle Zertifikat-ZIP benötigt. Kontakt und Protokollzugriff in der Zentrale kontrollieren. Für externe Benachrichtigungen getrennte Testempfänger verwenden. Die Freigaben auf die vorgesehenen Verwaltungsgeräte, Clients und Mobilgeräte begrenzen.
+
+Bei der ersten Aktualisierung auf die lokale Benutzerverwaltung übernimmt die Zentrale den bisherigen Zugang `admin` beim Start als Inhaber. Die Konten liegen im Volume unter `state/users/`. Bei verlorenem Zugang das Passwort des Inhabers im interaktiven Terminal zurücksetzen und das neue Passwort zweimal verdeckt eingeben.
+
+```sh
+docker compose exec server arguswacht reset-password -dir /var/lib/arguswacht
+```
 
 Vor einem Wechsel den Dienst geplant stoppen und das **gesamte Volume** geschützt sichern. Zur Rückkehr das vorherige Image, die passende Compose-Datei und die dazugehörige Sicherung verwenden. `docker compose down -v` löscht das Volume.
 

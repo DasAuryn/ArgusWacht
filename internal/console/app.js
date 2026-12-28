@@ -94,6 +94,7 @@ const statuses = {
   unknown: 'Unbekannt',
 };
 const titles = {
+  users: 'Benutzerkonto',
   network: 'Server & Zugänge',
   providers: 'Anbieterstatus',
   spectrum: 'Funkspektrum',
@@ -129,6 +130,26 @@ const canTestSSH = (h) =>
   !state.config.demo && h.method === 'ssh' && !!h.fingerprint && !needsPassword(h) && !active(h.name);
 const testingSSH = (h) => pendingTests.has(h.name) || h.connection?.state === 'testing';
 const empty = (text) => node('div', 'empty', text);
+const viewer = () => state?.user?.role === 'viewer';
+const owner = () => state?.user?.role === 'owner';
+const roleNames = { owner: 'Owner', admin: 'Administrator', viewer: 'Nur lesen' };
+const roleRights = {
+  owner: 'Du kannst die Zentrale einrichten und Benutzerkonten verwalten.',
+  admin: 'Du kannst die Zentrale einrichten. Benutzerkonten verwaltet der Owner.',
+  viewer: 'Du kannst Messwerte, Ereignisse und Regeln ansehen und dein eigenes Passwort ändern.',
+};
+const readPaths = new Set(['/api/state', '/api/spectrum', '/api/providers', '/api/learning', '/api/incidents', '/api/users']);
+let leaving = false;
+function restartSession(logout = false) {
+  if (leaving) return;
+  leaving = true;
+  document.body.hidden = true;
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  $('userForm').reset();
+  watchClientRequests(false);
+  if (logout) history.replaceState(null, '', '/');
+  location.reload();
+}
 function toast(text) {
   $('toast').textContent = text;
   $('toast').hidden = false;
@@ -136,8 +157,15 @@ function toast(text) {
   toastTimer = setTimeout(() => ($('toast').hidden = true), 3500);
 }
 function route() {
+  if (!state) return;
   const p = location.hash.slice(1);
   page = Object.hasOwn(titles, p) ? p : 'overview';
+  if ((viewer() && ['network', 'groupalarm'].includes(page)) || (page === 'users' && !state.user)) {
+    page = 'overview';
+    history.replaceState(null, '', '#overview');
+  }
+  $('users').hidden = page !== 'users';
+  accounts.sync();
   $('pageTitle').textContent = titles[page];
   document.title = titles[page] + ' · ArgusWacht';
   $('overview').hidden = page !== 'overview';
@@ -153,14 +181,15 @@ function route() {
   $('incidents').hidden = page !== 'incidents';
   $('events').hidden = page !== 'overview' && page !== 'events';
   $('seeAll').hidden = page !== 'overview';
-  document.querySelectorAll('nav a').forEach((a) => {
+  document.querySelectorAll('nav a, #userLink').forEach((a) => {
+    if (['#network', '#groupalarm'].includes(a.hash)) a.hidden = viewer();
     const active = a.hash === '#' + page;
     a.classList.toggle('active', active);
     if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
   if (page === 'learning') {
-    if (state) loadLearning();
+    loadLearning();
     loadAI();
     loadGPU();
   } else {
@@ -169,19 +198,41 @@ function route() {
   }
   if (page === 'providers') loadProviders();
   else if (!$('providerList').hasAttribute('aria-busy')) providerRequest?.abort();
-  if (page === 'incidents' && state) loadIncidents();
+  if (page === 'incidents') loadIncidents();
   else stopIncidents();
-  $('clock').hidden = ['learning', 'incidents', 'providers', 'spectrum'].includes(page);
+  $('clock').hidden = ['learning', 'incidents', 'providers', 'spectrum', 'users'].includes(page);
   lastLogs = '';
   resetFlows();
   resetMobile();
-  if (state) render();
+  render();
   window.scrollTo(0, 0);
 }
+async function apiFetch(path, options = {}) {
+  if (leaving) throw Error('Die Sitzung wird beendet.');
+  if (viewer()) {
+    const method = options.method || 'GET';
+    const read = method === 'GET' && readPaths.has(path.split('?')[0]);
+    const change = method === 'POST' && path === '/api/users' && JSON.parse(options.body);
+    const account = (method === 'POST' && path === '/api/logout') ||
+      (change && change.operation === 'password' && change.username === state.user.username);
+    if (!read && !account) throw Error('Dein Konto hat nur Leserechte.');
+  }
+  const response = await fetch(path, { cache: 'no-store', ...options });
+  if (response.status === 401) {
+    restartSession();
+    throw Error('Bitte melde dich erneut an.');
+  }
+  return response;
+}
 async function request(path, options) {
-  const r = await fetch(path, { cache: 'no-store', ...options });
+  const r = await apiFetch(path, options);
   const data = await r.json();
   if (!r.ok) throw Error(data.error || 'Anfrage fehlgeschlagen.');
+  if (state && (path === '/api/state' || (path === '/api/users' && !data.reauthenticate)) &&
+      (state.user?.username !== data.user?.username || state.user?.role !== data.user?.role)) {
+    restartSession();
+    throw Error('Die Anmeldung hat sich geändert.');
+  }
   return data;
 }
 async function refresh() {
@@ -198,7 +249,10 @@ async function refresh() {
     document.body.classList.remove('lost');
     $('connection').textContent = 'Zentrale verbunden';
     $('clock').textContent = 'Aktualisiert um ' + formatTime(Date.now()) + ' Uhr';
-    render();
+    if (!previous) {
+      document.body.classList.toggle('viewer', viewer());
+      route();
+    } else render();
     const pending = previous?.pairing;
     if (pending?.requests && !state.pairing?.requests && pending.revision === state.config.revision) {
       toast(pending.approved ? 'Aufnahme ohne Bestätigung am Client beendet. Kein Server angelegt.'
@@ -211,10 +265,6 @@ async function refresh() {
         ? 'Die Kopplung ist abgelaufen. Bitte erneut starten.'
         : 'Kopplung ohne Bestätigung beendet.');
     }
-    if (!previous && page === 'incidents') loadIncidents();
-    if (!previous && page === 'learning') loadLearning();
-    if (!previous && page === 'providers') loadProviders();
-    if (!previous && page === 'spectrum') spectrum.sync();
   } catch (err) {
     $('error').hidden = false;
     $('error').textContent = 'Daten konnten nicht aktualisiert werden. Die Anzeige kann veraltet sein.';
@@ -228,8 +278,180 @@ async function refresh() {
     loading = false;
   }
 }
+const accounts = (() => {
+  const dialog = $('userEditor'), form = $('userForm'), list = $('userList');
+  const name = $('userName'), role = $('userRole'), current = $('userCurrentPassword');
+  const password = $('userPassword'), confirmation = $('userConfirmation');
+  const status = $('userStatus'), submit = $('userSubmit');
+  let operation, pending;
+  const titles = {
+    password: 'Eigenes Passwort ändern', create: 'Benutzer hinzufügen',
+    role: 'Rolle ändern', reset: 'Passwort zurücksetzen',
+  };
+  function clearPasswords() {
+    current.value = password.value = confirmation.value = '';
+  }
+  function close() {
+    clearPasswords();
+    form.reset();
+    if (dialog.open) dialog.close();
+  }
+  function edit(action, user) {
+    if (pending || !state.user || (action !== 'password' && !owner())) return;
+    operation = action;
+    form.reset();
+    $('userError').textContent = '';
+    $('userTitle').textContent = titles[action];
+    submit.textContent = action === 'create' ? 'Benutzer hinzufügen' : 'Speichern';
+    const create = action === 'create', hasRole = create || action === 'role';
+    name.readOnly = $('userNameHelp').hidden = !create;
+    name.value = user?.username || '';
+    role.value = action === 'role' ? user.role : 'viewer';
+    role.disabled = role.parentElement.hidden = $('userRoleHelp').hidden = !hasRole;
+    role.onchange();
+    current.disabled = current.parentElement.hidden = action !== 'password';
+    confirmation.disabled = confirmation.parentElement.hidden =
+      password.disabled = password.parentElement.hidden = $('userPasswordHelp').hidden = action === 'role';
+    dialog.showModal();
+    (create ? name : hasRole ? role : action === 'password' ? current : password).focus();
+  }
+  function show(data) {
+    if (!owner()) return;
+    list.replaceChildren();
+    for (const user of data.users) {
+      const { username, disabled } = user;
+      const row = node('div', 'userRow');
+      row.dataset.username = username;
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', username);
+      const details = node('div');
+      details.append(node('strong', '', username), node('div', 'minor', roleNames[user.role]));
+      row.append(details, node('span', 'status ' + (disabled ? 'disabled' : 'online'), disabled ? 'Gesperrt' : 'Aktiv'));
+      if (user.role !== 'owner' && username !== state.user.username) {
+        const controls = node('div', 'actions');
+        const button = (action, label, confirmText) => {
+          const el = actionButton(label, () => {
+            if (!confirmText) return edit(action, user);
+            if (confirm('Benutzer „' + username + '“ ' + confirmText + '?')) load({ operation: action, username });
+          }, action === 'delete' ? 'danger' : 'textAction');
+          el.dataset.operation = action;
+          controls.append(el);
+        };
+        button('role', 'Rolle ändern');
+        button('reset', 'Passwort zurücksetzen');
+        if (disabled) button('enable', 'Entsperren', 'wieder freischalten');
+        else button('disable', 'Sperren', 'sperren');
+        button('delete', 'Löschen', 'endgültig löschen');
+        row.append(controls);
+      }
+      list.append(row);
+    }
+  }
+  async function load(change) {
+    if (pending || !state?.user || page !== 'users') return;
+    if (change && (change.operation === 'password' ? change.username !== state.user.username : !owner())) return;
+    const controller = new AbortController();
+    pending = controller;
+    const options = { headers: { 'X-Monitor': '1' }, mode: 'same-origin', redirect: 'error', signal: controller.signal };
+    if (change) {
+      options.method = 'POST';
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(change);
+      clearPasswords();
+    }
+    $('userFields').disabled = $('users').inert = true;
+    status.textContent = change ? 'Wird gespeichert …' : 'Kontodaten werden geladen …';
+    try {
+      const data = await request('/api/users', options);
+      if (controller.signal.aborted) return;
+      if (data.reauthenticate) return restartSession();
+      close();
+      show(data);
+      status.textContent = change ? 'Änderung gespeichert.' : '';
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      status.textContent = '';
+      (dialog.open ? $('userError') : status).textContent = error.message;
+    } finally {
+      if (pending === controller) {
+        pending = null;
+        $('userFields').disabled = $('users').inert = false;
+      }
+    }
+  }
+  function sync() {
+    const user = state.user;
+    $('userLink').hidden = $('userLogout').hidden = !user;
+    if (user) {
+      const identity = user.username + ' · ' + roleNames[user.role];
+      $('userLink').textContent = (owner() ? 'Benutzer' : 'Mein Konto') + ' · ' + identity;
+      $('userIdentity').textContent = identity;
+      $('userRights').textContent = roleRights[user.role];
+      $('userAdmin').hidden = !owner();
+    }
+    if (page === 'users') return load();
+    pending?.abort();
+    pending = null;
+    $('userFields').disabled = $('users').inert = false;
+    close();
+    list.replaceChildren();
+  }
+  role.onchange = () => { $('userRoleHelp').textContent = roleRights[role.value] || ''; };
+  $('userAdd').onclick = () => edit('create');
+  $('ownPassword').onclick = () => edit('password', state.user);
+  $('userRefresh').onclick = () => load();
+  $('userCancel').onclick = close;
+  dialog.oncancel = event => {
+    if (pending) event.preventDefault();
+    else clearPasswords();
+  };
+  window.addEventListener('pagehide', close);
+  window.addEventListener('pageshow', event => { if (event.persisted && state?.user) restartSession(); });
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (pending || !dialog.open) return;
+    const change = { operation, username: name.value };
+    const error = $('userError');
+    error.textContent = '';
+    if (!role.disabled) change.role = role.value;
+    if (!password.disabled) {
+      const value = password.value;
+      if (new TextEncoder().encode(value).length > 1024 || Array.from(value).length < 16) {
+        error.textContent = 'Das neue Passwort muss mindestens 16 Zeichen lang sein und darf höchstens 1024 Bytes umfassen.';
+        return password.focus();
+      }
+      if (value !== confirmation.value) {
+        error.textContent = 'Die neuen Passwörter stimmen nicht überein.';
+        return confirmation.focus();
+      }
+      change.password = value;
+      if (!current.disabled) change.current_password = current.value;
+    }
+    if (operation === 'reset' && !confirm('Passwort für „' + name.value + '“ zurücksetzen?')) return;
+    if (operation === 'role' && !confirm('Rolle für „' + name.value + '“ auf „' + roleNames[role.value] + '“ ändern?')) return;
+    load(change);
+  };
+  $('userLogout').onclick = async () => {
+    if (!state?.user || $('userLogout').disabled) return;
+    close();
+    $('userLogout').disabled = true;
+    try {
+      const result = await apiFetch('/api/logout', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Monitor': '1' },
+        mode: 'same-origin', redirect: 'error', body: '{}',
+      });
+      if (!result.ok) throw Error();
+      restartSession(true);
+    } catch {
+      $('userLogout').disabled = false;
+      toast('Abmeldung fehlgeschlagen. Bitte erneut versuchen.');
+    }
+  };
+  return { sync };
+})();
+
 async function save(patch, revision) {
-  if (busy) return false;
+  if (busy || viewer()) return false;
   busy = true;
   const editor = flowEditor;
   if (editor) {
@@ -485,7 +707,7 @@ function servicePanel(h) {
   const outages = node('ul', 'outageSummary');
   outages.setAttribute('aria-label', serverLabel(h.name) + ' · Aktuelle Ausfälle');
   panel.append(heading, count, node('div', 'serviceStatus'), outages);
-  if (!state.config.demo) panel.append(unitWatches(h));
+  if (!state.config.demo && !viewer()) panel.append(unitWatches(h));
   panel.append(query, sources, note, other);
   query.oninput = () => {
     const term = query.value.trim().toLowerCase();
@@ -545,7 +767,7 @@ function sourceRow(h, id, names) {
     body.append(node('div', 'minor', 'Container-Ereignisse wie Start, Stopp und docker exec'));
   if (id === 'docker' && h.platform === 'windows')
     body.append(node('div', 'minor', 'Der Docker-Export muss fortlaufend nach C:\\ProgramData\\SmartPSA\\docker.jsonl schreiben.'));
-  if (id === 'docker' && h.platform === 'linux') {
+  if (id === 'docker' && h.platform === 'linux' && !viewer()) {
     const help = node('details', 'sourceHelp');
     const download = node('a', 'textAction', 'systemd-Vorlage herunterladen');
     download.href = '/downloads/smart-psa-docker-events.service';
@@ -568,6 +790,7 @@ function sourceRow(h, id, names) {
     body.append(node('div', 'minor', 'Diese Quelle auch im lokalen Sammler zulassen.'));
   body.append(node('div', 'sourceMessage'));
   row.append(body);
+  if (viewer()) return row;
   if (optional && !sourceEnabled(h, id) && !state.config.demo) {
     const probe = actionButton('Leserechte prüfen', () => sourceAction(h, id, 'probe_source', probe));
     probe.setAttribute('aria-label', serverLabel(h.name) + ' · ' + service(id) + ' · Leserechte prüfen');
@@ -619,7 +842,7 @@ function updateServicePanel(panel, h, outages) {
   if (demo && data) text = 'Beispieldaten · ' + text;
   if (status.textContent !== text) status.textContent = text;
   updateOutages(panel.querySelector('.outageSummary'), outages);
-  if (!demo) updateWatches(panel.querySelector('.unitWatches'), h, names, enabled && data?.state === 'ok');
+  if (!demo && !viewer()) updateWatches(panel.querySelector('.unitWatches'), h, names, enabled && data?.state === 'ok');
   const sources = panel.querySelector('.sourceList');
   const signature = JSON.stringify([names, h.detected_sources, data?.docker]);
   if (serviceSnapshots.get(panel) !== signature) {
@@ -655,6 +878,7 @@ function updateServicePanel(panel, h, outages) {
     if (badge.textContent !== label) badge.textContent = label;
     const message = row.querySelector('.sourceMessage');
     if (message.textContent !== (detail || '')) message.textContent = detail || '';
+    if (viewer()) continue;
     const probe = row.querySelector('button');
     const checking = ssh && h.source_status?.[id]?.state === 'checking';
     const manualWeb = webSources.includes(id);
@@ -778,7 +1002,8 @@ function servers() {
       sw.disabled = true;
       sw.title = 'Unter Server zuerst das Zertifikat erstellen';
     }
-    row.append(btn, sw);
+    row.append(btn);
+    if (!viewer()) row.append(sw);
     container.append(row);
     if (expanded) {
       const body = node('div', 'services');
@@ -890,8 +1115,8 @@ function show(entry) {
   }
   const id = entry.incident_id || entry.payload?.incident_id || entry.event_id;
   const previews = new Map();
-  if (entry.payload) previews.set(entry.payload.type, entry.payload);
-  if (id) {
+  if (!viewer() && entry.payload) previews.set(entry.payload.type, entry.payload);
+  if (id && !viewer()) {
     for (const { payload } of paused || state.logs) {
       if (payload?.incident_id === id) previews.set(payload.type, payload);
     }
@@ -1121,7 +1346,7 @@ function showMobile(data) {
 }
 
 async function loadMobile(change) {
-  if (page !== 'groupalarm' || !state || document.hidden) return;
+  if (page !== 'groupalarm' || !state || viewer() || document.hidden) return;
   if (state.config.demo) return resetMobile();
   if (!change && mobileRequest) return;
   if (change && (!mobileConfig || $('mobileFields').disabled)) return;
@@ -1210,6 +1435,13 @@ function providerRules(row, item, revision, demo, saved) {
   row.querySelector('.providerPlan').textContent = plan;
   row.querySelector('summary').setAttribute('aria-label', item.name + ' · ' + mode + ' · ' + plan);
   const form = row.querySelector('form');
+  if (viewer()) {
+    form.hidden = true;
+    const summary = row.querySelector('summary');
+    summary.tabIndex = -1;
+    summary.onclick = event => event.preventDefault();
+    return;
+  }
   const fields = form.elements;
   const submit = form.querySelector('[type="submit"]');
   const status = form.querySelector('.providerEditStatus');
@@ -1310,6 +1542,10 @@ function providerRow(row, item, revision, demo, saved) {
   row.querySelector('.providerTime').textContent = times.join('\n');
   providerRules(row, item, revision, demo, saved);
   const control = row.querySelector('.switch');
+  if (viewer()) {
+    control.parentElement.hidden = true;
+    return;
+  }
   control.setAttribute('aria-label', item.name + ' · Status abfragen');
   control.checked = item.enabled;
   control.disabled = demo;
@@ -1347,7 +1583,7 @@ function showProviders(data, savedID) {
 async function loadProviders(change) {
   if (page !== 'providers' || !state || document.hidden) return;
   if (!change && providerRequest && !providerRequest.signal.aborted) return;
-  if (change && (state.config.demo || $('providerList').getAttribute('aria-busy') === 'true')) return;
+  if (change && (viewer() || state.config.demo || $('providerList').getAttribute('aria-busy') === 'true')) return;
   providerRequest?.abort();
   const controller = new AbortController();
   providerRequest = controller;
@@ -1406,7 +1642,7 @@ const spectrum = (() => {
   const cards = new Map(), list = $('spectrumBands');
   const number = (n, digits = 1) => n.toLocaleString('de-DE', { maximumFractionDigits: digits });
   const mhz = hz => number(hz / 1000000, 6);
-  const readonly = () => !view || view.demo || state?.config.demo;
+  const readonly = () => !view || view.demo || state?.config.demo || viewer();
   const visible = () => page === 'spectrum' && !document.hidden && state;
   const receiver = id => view.nodes.find(n => n.id === id);
   const units = { start_hz: 6, end_hz: 6, step_hz: 3 };
@@ -1739,9 +1975,10 @@ const spectrum = (() => {
         (state.config.messenger_enabled ? 'Messenger aktiv' : 'Messenger nur Vorschau') + ' · ' +
         (state.config.enabled ? 'Alarm aktiv' : 'Alarm nur Vorschau');
     }
-    $('spectrumDemo').hidden = !readonly();
+    $('spectrumDemo').hidden = !(view.demo || state.config.demo);
     $('spectrumAdd').hidden = readonly();
     $('spectrumEmpty').hidden = view.bands.length > 0;
+    if (viewer()) $('spectrumEmpty').textContent = 'Noch kein Band eingerichtet.';
     $('spectrumError').hidden = true;
     for (const [id, card] of cards) {
       if (!view.bands.some(b => b.id === id)) {
@@ -2006,6 +2243,14 @@ function addRule(group, rule) {
     controls.append(label);
   }
   const unit = rule.threshold_unit || (rule.code.startsWith('web_') ? 'Treffer/Minute' : 'Fehlversuche');
+  if (viewer()) {
+    change.hidden = true;
+    const values = [routeLabels[rule.route]];
+    if (rule.threshold != null) values.unshift(rule.threshold + ' ' + unit);
+    row.append(description, node('strong', '', values.join(' · ')));
+    group.append(row);
+    return;
+  }
   let threshold;
   if (rule.threshold != null) {
     threshold = node('input');
@@ -2090,7 +2335,7 @@ function renderRules() {
       const heading = node('div', 'heading');
       heading.append(node('h2', '', rule.group));
       if (rule.code.startsWith('provider_')) {
-        const link = node('a', 'textAction', 'Regeln je Anbieter festlegen');
+        const link = node('a', 'textAction', viewer() ? 'Regeln je Anbieter ansehen' : 'Regeln je Anbieter festlegen');
         link.href = '#providers';
         heading.append(link);
       }
@@ -2101,7 +2346,7 @@ function renderRules() {
     addRule(groups.get(rule.group), rule);
   }
   if (!groups.size) fields.append(empty('Keine Alarmregeln verfügbar.'));
-  updateRules();
+  if (!viewer()) updateRules();
 }
 $('ruleFields').oninput = $('ruleFields').onchange = updateRules;
 $('discardRules').onclick = () => {
@@ -2112,7 +2357,7 @@ $('discardRules').onclick = () => {
 };
 $('ruleForm').onsubmit = async (event) => {
   event.preventDefault();
-  if (busy || !ruleEditor) return;
+  if (viewer() || busy || !ruleEditor) return;
   updateRules();
   if ($('saveRules').disabled) return;
   const { changes, revision } = ruleEditor;
@@ -2140,7 +2385,7 @@ function render() {
   const c = state.config;
   serverNames.clear();
   for (const h of state.hosts) if (h.display_name) serverNames.set(h.name, h.display_name);
-  updateClientRequests();
+  if (!viewer()) updateClientRequests();
   $('mode').hidden = page === 'providers' && !c.demo;
   const channels = [c.enabled ? 'Alarm' : '', c.messenger_enabled ? 'Messenger' : '']
     .filter(Boolean)
@@ -2161,14 +2406,15 @@ function render() {
     network: 'Zugänge einrichten, Prüfverfahren wählen und die Überwachung starten.',
     spectrum: 'Empfangspegel und Belegung an der Zentrale und an gekoppelten Clients.',
     providers: 'Öffentliche Meldungen der Anbieter. Prüfe deinen eigenen Zugang bei Bedarf vor Ort.',
-    learning: 'Prüfe die lokale KI und die Zugriffsmuster deiner Server.',
+    learning: viewer() ? 'Lernphase und Zugriffsmuster deiner Server.' : 'Prüfe die lokale KI und die Zugriffsmuster deiner Server.',
     events: 'Bis zu 300 Meldungen aus der letzten Stunde. Einträge öffnen für Details.',
     incidents: 'Durchsuche lokale Aufzeichnungen und öffne einen Eintrag für den zeitlichen Verlauf.',
-    rules: 'Schwellen und Versandwege für Server und Anbieter festlegen.',
+    rules: viewer() ? 'Schwellen und Versandwege für Server und Anbieter.' : 'Schwellen und Versandwege für Server und Anbieter festlegen.',
+    users: owner() ? 'Persönliche Zugänge zur Zentrale verwalten.' : 'Deine Rolle und dein Zugang zur Zentrale.',
     groupalarm: 'Alarm-Flow, Messenger-Warnungen und lokale Alarmierung einrichten.',
   }[page];
   $('sendState').textContent = channels || 'Vorschau';
-  if (page === 'learning' || page === 'providers' || page === 'spectrum') return;
+  if (['learning', 'providers', 'spectrum', 'users'].includes(page)) return;
   if (page === 'incidents') return suggestIncidentHosts();
   if (page === 'rules') return renderRules();
   if (page === 'network') {
@@ -2600,7 +2846,7 @@ async function changeServer(operation, server, revision = state.config.revision,
   if (busy) throw Error('Eine Änderung wird noch gespeichert.');
   busy = true;
   try {
-    const resp = await fetch('/api/servers', {
+    const resp = await apiFetch('/api/servers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Monitor': '1' },
       body: JSON.stringify({ revision, operation, server, password, display_name }),
@@ -3122,7 +3368,7 @@ function showClientUpdates(data) {
 }
 
 async function loadClientUpdates(change) {
-  if (page !== 'network' || !state || document.hidden) return;
+  if (page !== 'network' || !state || viewer() || document.hidden) return;
   const panel = $('clientUpdates'), list = $('updateClients');
   if (state.config.demo || !state.hosts.some((h) => h.managed && h.method === 'collector')) {
     panel.hidden = true;
@@ -3145,7 +3391,7 @@ async function loadClientUpdates(change) {
     list.querySelectorAll('button').forEach((button) => { button.disabled = true; });
   }
   try {
-    const response = await fetch('/api/updates', options);
+    const response = await apiFetch('/api/updates', options);
     if (controller.signal.aborted) return;
     if (!change && response.status === 404) {
       panel.hidden = true;
@@ -3578,7 +3824,7 @@ function renderAI(data) {
 
 // Keep model updates separate so a poll never resets a pending profile selection.
 async function loadAI(action) {
-  if (page !== 'learning' || document.hidden || aiWriting) return;
+  if (page !== 'learning' || !state || viewer() || document.hidden || aiWriting) return;
   const headers = { 'X-Monitor': '1' };
   if (action) {
     if (!aiSnapshot || aiSnapshot.busy || !confirm(aiConfirm[action])) return;
@@ -3648,7 +3894,7 @@ function renderGPU(data) {
 
 // GPU availability belongs to the server and is independent of model training.
 async function loadGPU(enabled) {
-  if (page !== 'learning' || document.hidden || gpuSaving) return;
+  if (page !== 'learning' || !state || viewer() || document.hidden || gpuSaving) return;
   const update = typeof enabled === 'boolean';
   if (update) {
     if (!gpuSnapshot?.available || (enabled && gpuSnapshot.mode === 'checking')) return;
@@ -3769,7 +4015,7 @@ function profileRow(p) {
     return field;
   };
   row.append(
-    box,
+    viewer() ? node('span') : box,
     cell(
       p.user || 'Ohne Konto',
       serverLabel(p.host),
@@ -3821,7 +4067,7 @@ function listProfiles(offset = 0) {
   selection();
 }
 async function loadLearning(operation) {
-  if ($('refreshLearning').disabled) return;
+  if ((operation && viewer()) || $('refreshLearning').disabled) return;
   let options;
   if (operation) {
     const ids = selectedIDs();
@@ -3846,7 +4092,7 @@ async function loadLearning(operation) {
     listProfiles(operation ? profileOffset : 0);
     $('review').hidden = !data.hosts?.length;
     $('learningResult').textContent =
-      'Stand ' + formatTime(Date.now()) + ' Uhr · Beim Aktualisieren wird die Auswahl aufgehoben.';
+      'Stand ' + formatTime(Date.now()) + ' Uhr' + (viewer() ? '' : ' · Beim Aktualisieren wird die Auswahl aufgehoben.');
     if (operation) toast(operation === 'approve' ? 'Profile bestätigt' : 'Profile gelöscht');
   } catch (err) {
     $('learningResult').textContent = 'Lernprofile konnten nicht aktualisiert werden. ' + err.message;
@@ -4124,7 +4370,7 @@ function createFeedbackEditor(row) {
     problem = '';
     sync();
     try {
-      const response = await fetch(feedbackPath, {
+      const response = await apiFetch(feedbackPath, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Monitor': '1' },
         body: JSON.stringify({ seq, id, label: draft.label, revision: feedback?.revision || 0 }),
@@ -4202,7 +4448,7 @@ function incidentRow(item) {
     if (!row.isConnected || page !== 'incidents') return;
     if (historyRow && historyRow !== row) historyRow.open = false;
     historyRow = row;
-    if (!feedbackEditors.has(row)) createFeedbackEditor(row);
+    if (!viewer() && !feedbackEditors.has(row)) createFeedbackEditor(row);
     loadIncidentHistory(row);
   };
   updateIncidentRow(row, item);
@@ -4349,8 +4595,9 @@ async function loadIncidents(automatic = false) {
     store.className = 'status ' + (data.available ? 'online' : 'disabled');
     store.textContent = data.available ? 'Verfügbar' : 'Inaktiv';
     $('incidentUnavailable').hidden = data.available;
-    $('incidentPending').hidden = $('incidentRetention').hidden = $('incidentFeedbackSummary').hidden =
-      $('incidentModels').hidden = $('incidentFilters').hidden = $('incidentResults').hidden = !data.available;
+    $('incidentFeedbackSummary').hidden = $('incidentModels').hidden = viewer() || !data.available;
+    $('incidentPending').hidden = $('incidentRetention').hidden =
+      $('incidentFilters').hidden = $('incidentResults').hidden = !data.available;
     if (!data.available) {
       closeModelComparison();
       historyRequest?.abort();
@@ -4367,7 +4614,7 @@ async function loadIncidents(automatic = false) {
     $('incidentRetention').textContent = 'Aufbewahrung in Tagen · Normale Ereignisse ' + retention.normal +
       ' · Warnungen ' + retention.warning + ' · Vorfälle ' + retention.incident + ' · Versandbelege ' + retention.receipts;
     showIncidentPage(data, automatic);
-    await loadFeedbackSummary(controller.signal);
+    if (!viewer()) await loadFeedbackSummary(controller.signal);
   } catch {
     if (controller.signal.aborted) return;
     store.className = 'status error';
@@ -4492,6 +4739,5 @@ setInterval(() => {
 }, 10000);
 
 window.addEventListener('hashchange', route);
-route();
 refresh();
 setInterval(refresh, 3000);

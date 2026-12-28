@@ -21,6 +21,9 @@
 !internal/console/index.html
 !internal/console/app.css
 !internal/console/app.js
+!internal/console/login.html
+!internal/console/login.css
+!internal/console/login.js
 !internal/console/groupalarm-flow.json
 !internal/console/groupalarm-messenger-flow.json
 !internal/console/smart-psa-docker-events.service

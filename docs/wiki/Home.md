@@ -23,6 +23,8 @@ Zuerst die [Anforderungen und Netzwerkverbindungen](Anforderungen.md) und die [D
 
 Die Befehle mit `go`, `examples/` oder `docker compose` beziehen sich auf das [Projektverzeichnis](https://github.com/Smart-PSA-GmbH/ArgusWacht). Die Links zu `127.0.0.1` gelten für die lokale Standardinstallation. Bei Docker die HTTPS-Adresse der Zentrale verwenden.
 
+Nach der Einrichtung als Inhaber anmelden, das Erstpasswort ändern und [persönliche Benutzerkonten einrichten](Benutzer.md). Bei verlorenem Zugang lässt sich [das Passwort am Gerät zurücksetzen](Benutzer.md#passwort-zurücksetzen).
+
 ## Ersten Server verbinden
 
 1. [Server hinzufügen](Server.md) und je Ziel einen Zugangsweg wählen. Beim [SSH-Direktzugriff](SSH.md) verbindet sich die Zentrale mit einem Lesekonto. Ein [lokaler Sammler](Sammler.md) läuft auf dem Ziel und verbindet sich mit der Zentrale.

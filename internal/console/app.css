@@ -926,6 +926,111 @@ pre {
 .textAction:hover {
   text-decoration: underline;
 }
+.sessionInfo {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  max-width: 46%;
+}
+#userLink, #users, #userEditor {
+  overflow-wrap: anywhere;
+}
+#userLink {
+  white-space: normal;
+  min-width: 0;
+  text-decoration: none;
+}
+#userLink:hover, #userLink.active {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#userLogout {
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+#users, #userFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+#users .heading {
+  flex-wrap: wrap;
+}
+.userRow {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) 90px minmax(0, 2fr);
+  align-items: center;
+  padding: 16px 22px;
+  gap: 12px;
+}
+.userRow + .userRow {
+  border-top: 1px solid var(--line);
+}
+.userRow .actions, #userForm .actions {
+  justify-content: flex-end;
+}
+#userEditor {
+  width: min(94%, 490px);
+  max-height: 92dvh;
+}
+#userFields {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+}
+#userFields p {
+  margin: -8px 0 0;
+  font-size: 13px;
+}
+#userFields input, #userFields select {
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+}
+#userFields input:read-only {
+  color: var(--muted);
+  background: #f7f9fc;
+}
+#userFields #userError {
+  color: var(--red);
+}
+#userError:empty, #userStatus:empty,
+.viewer .writeOnly, .viewer a[href="#groupalarm"], .viewer #siteAI,
+.viewer .reviewBar, .viewer .ruleBar {
+  display: none;
+}
+.viewer .providerRules summary {
+  list-style: none;
+  color: var(--ink);
+}
+.viewer label.profileRow {
+  cursor: default;
+}
+.viewer .alarmRule > strong {
+  flex: 0 0 min(35%, 220px);
+}
+@media (max-width: 900px) {
+  .userRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 15px;
+  }
+  .userRow .actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+  .sessionInfo {
+    justify-content: flex-start;
+    max-width: 100%;
+  }
+  #userFields input, #userFields select {
+    font-size: 16px;
+  }
+  .viewer .alarmRule > strong {
+    flex-basis: auto;
+  }
+}
 .hint .addServer {
   margin-left: auto;
 }

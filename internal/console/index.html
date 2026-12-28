@@ -24,14 +24,14 @@
         </a>
         <nav aria-label="Navigation">
           <a href="#overview" data-icon="grid">Übersicht</a>
-          <a href="#network" data-icon="server">Server</a>
+          <a href="#network" data-icon="server" hidden>Server</a>
           <a href="#providers" data-icon="cloud">Anbieterstatus</a>
           <a href="#spectrum" data-icon="radio">Funkspektrum</a>
           <a href="#learning" data-icon="learn">Lernen</a>
           <a href="#events" data-icon="log">Ereignisse</a>
           <a href="#incidents" data-icon="history">Sicherheitsvorfälle</a>
           <a href="#rules" data-icon="shield">Alarmregeln</a>
-          <a href="#groupalarm" data-icon="bell">GroupAlarm</a>
+          <a href="#groupalarm" data-icon="bell" hidden>GroupAlarm</a>
         </nav>
         <span class="connection"><i class="led"></i><span id="connection">Verbinde …</span></span>
       </div>
@@ -43,8 +43,35 @@
           <h1 id="pageTitle">Systemüberwachung</h1>
           <p id="subtitle">Warte auf Daten der lokalen Zentrale …</p>
         </div>
-        <span id="mode" class="pill" hidden></span>
+        <div class="sessionInfo">
+          <a id="userLink" class="textAction" href="#users" hidden></a>
+          <button type="button" class="textAction" id="userLogout" hidden>Abmelden</button>
+          <span id="mode" class="pill" hidden></span>
+        </div>
       </div>
+      <section id="users" hidden>
+        <article class="card">
+          <div class="heading">
+            <h2>Mein Konto</h2>
+            <button type="button" class="textAction" id="ownPassword">Passwort ändern</button>
+          </div>
+          <div class="inner">
+            <strong id="userIdentity"></strong>
+            <p class="minor" id="userRights"></p>
+          </div>
+        </article>
+        <article class="card" id="userAdmin" hidden>
+          <div class="heading">
+            <h2>Benutzerkonten</h2>
+            <div class="actions">
+              <button type="button" class="textAction" id="userRefresh">Aktualisieren</button>
+              <button type="button" class="primary" id="userAdd">+ Benutzer hinzufügen</button>
+            </div>
+          </div>
+          <div id="userList"></div>
+        </article>
+        <p id="userStatus" role="status"></p>
+      </section>
       <aside class="card" id="clientNotice" hidden>
         <div role="status">
           <strong id="clientNoticeTitle" tabindex="-1"></strong>
@@ -53,14 +80,14 @@
         <button type="button" class="textAction" id="clientNoticeAction"></button>
         <button type="button" class="iconBtn" id="dismissClientNotice" data-icon="close" aria-label="Hinweis schließen"></button>
       </aside>
-      <section id="overview" class="columns">
+      <section id="overview" class="columns" hidden>
         <article class="card">
           <div class="heading">
             <h2 data-icon="server">Server im Netzwerk</h2>
             <span class="minor" id="active"></span>
           </div>
           <div id="servers"></div>
-          <div class="hint" data-icon="info">
+          <div class="hint writeOnly" data-icon="info">
             <span>Server aufklappen, um Systemdienste zu sehen und Überwachungsquellen auszuwählen.</span>
             <button type="button" class="textAction addServer">+ Server hinzufügen</button>
           </div>
@@ -337,8 +364,8 @@
             <div class="hint" data-icon="info">
               <span
                 >Die Lernphase beginnt mit dem ersten gültigen Ereignis. Nach 30 Tagen helfen auch Muster, die
-                an mindestens drei Tagen aufgetreten sind, Abweichungen zu erkennen. Die Analyse aktivierst du
-                unter <a class="textAction" href="#network">Server</a>.</span
+                an mindestens drei Tagen aufgetreten sind, Abweichungen zu erkennen. <span class="writeOnly">Die Analyse aktivierst du
+                unter <a class="textAction" href="#network">Server</a>.</span></span
               >
             </div>
           </article>
@@ -354,8 +381,8 @@
                 <dd>Alarm an die IT-Bereitschaft</dd>
               </dl>
               <p>
-                Unter <a class="textAction" href="#rules">Alarmregeln</a> kannst du den Versandweg einzeln ändern.
-                Nur aktivierte <a class="textAction" href="#groupalarm">Flows</a> senden Nachrichten. Die
+                Unter <a class="textAction" href="#rules">Alarmregeln</a> siehst du die Versandwege.
+                <span class="writeOnly">Nur aktivierte <a class="textAction" href="#groupalarm">Flows</a> senden Nachrichten.</span> Die
                 Gründe stehen im <a class="textAction" href="#events">Protokoll</a>.
               </p>
               <div id="learningSources" class="minor"></div>
@@ -383,7 +410,7 @@
               </select>
             </div>
           </div>
-          <div class="hint" data-icon="info">
+          <div class="hint writeOnly" data-icon="info">
             <span
               >Die Zentrale schlägt nur Muster mit geringem Risiko vor. Bestätige geprüfte Muster, damit sie
               beim Vergleich Vorrang haben. Die Bestätigung erfolgt nie automatisch und erteilt keine
@@ -416,7 +443,7 @@
           </div>
         </article>
       </section>
-      <section class="card" id="events">
+      <section class="card" id="events" hidden>
         <div class="heading logsHead">
           <h2 data-icon="log">Ereignisprotokoll</h2>
           <div class="filters">
@@ -571,7 +598,7 @@
         </article>
       </section>
       <section id="rules" hidden>
-        <p class="minor">
+        <p class="minor writeOnly">
           „Nur lokal“ protokolliert den Vorfall. Für den Versand müssen die gewählten Flows unter
           <a class="textAction" href="#groupalarm">GroupAlarm</a> aktiv sein. Mit „Vorgabe“ stellst du die
           ursprüngliche Einstellung einer Regel wieder her.
@@ -775,6 +802,40 @@
       </section>
       <footer><span>© 2026 Smart PSA GmbH</span><span id="clock"></span></footer>
     </main>
+    <dialog id="userEditor" aria-labelledby="userTitle">
+      <form id="userForm" method="dialog" autocomplete="off">
+        <div class="heading"><h2 id="userTitle"></h2></div>
+        <fieldset id="userFields" class="inner">
+          <label>Benutzername
+            <input id="userName" type="text" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}"
+              autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="userNameHelp" />
+          </label>
+          <p class="minor" id="userNameHelp">Mit einem Buchstaben oder einer Ziffer beginnen. Erlaubt sind A–Z, a–z, 0–9, Punkt, Unterstrich und Bindestrich.</p>
+          <label>Rolle
+            <select id="userRole">
+              <option value="viewer">Nur lesen</option>
+              <option value="admin">Administrator</option>
+            </select>
+          </label>
+          <p class="minor" id="userRoleHelp"></p>
+          <label>Aktuelles Passwort
+            <input id="userCurrentPassword" type="password" autocomplete="current-password" required />
+          </label>
+          <label>Neues Passwort
+            <input id="userPassword" type="password" autocomplete="new-password" required aria-describedby="userPasswordHelp" />
+          </label>
+          <p class="minor" id="userPasswordHelp">Mindestens 16 Zeichen und höchstens 1024 Bytes.</p>
+          <label>Neues Passwort wiederholen
+            <input id="userConfirmation" type="password" autocomplete="new-password" required />
+          </label>
+          <p class="error" id="userError" role="alert"></p>
+          <div class="actions">
+            <button type="button" class="textAction" id="userCancel">Abbrechen</button>
+            <button type="submit" class="primary" id="userSubmit">Speichern</button>
+          </div>
+        </fieldset>
+      </form>
+    </dialog>
     <dialog id="renameServer" aria-labelledby="renameTitle">
       <form id="renameForm" autocomplete="off">
         <div class="heading">

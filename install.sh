@@ -69,6 +69,7 @@ case ${1:-} in
   Ohne Optionen richtet der Assistent eine Zentrale oder einen Client ein.
   Linux-Dienste werden aktiviert, gestartet und geprüft. Bei Bedarf werden
   Hilfspakete für den Protokollzugriff über APT oder DNF installiert.
+  -owner NAME      Benutzername des Owners der Zentrale (Standard admin).
   -request -server ADRESSE
                    Neue Clientanfrage an die Zentrale senden. Nummer dort
                    vergleichen und annehmen, danach hier bestätigen.

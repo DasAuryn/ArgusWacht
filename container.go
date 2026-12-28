@@ -62,14 +62,21 @@ func containerCommand(ctx context.Context, args []string, out io.Writer) error {
 	if role != "server" {
 		return errors.New("Rolle konnte nicht eingerichtet werden")
 	}
-	password, err := initializeContainer(volume, ip.String())
-	if err != nil {
+	if _, err := initializeContainer(volume, ip.String()); err != nil {
 		return err
+	}
+	var owner string
+	if exists(filepath.Join(volume, "installation.json")) {
+		c, err := loadInstallation(volume, "linux")
+		if err != nil {
+			return err
+		}
+		owner = c.Owner
 	}
 	private := filepath.Join(volume, "private")
 	command := []string{"serve", "-config", "", "-listen", ip.String() + ":9443", "-web", "8788", "-web-ip", ip.String(), "-identity", filepath.Join(private, "server"), "-state", filepath.Join(volume, "state")}
 	command = optionalInputs(command, private)
-	return runCommand(ctx, command, out, &installedServer{password: password, ready: func() {}, bridge: true})
+	return runCommand(ctx, command, out, &installedServer{owner: owner, ready: func() {}, bridge: true})
 }
 
 // Prepare the whole identity off to the side. Never replace a partial
@@ -105,11 +112,11 @@ func initializeContainer(dir, ip string) (string, error) {
 	if _, err := lanTLS(ip, cfg); err != nil {
 		return "", errors.New("ARGUSWACHT_LAN_IP stimmt nicht mit dem bestehenden Zertifikat überein. Ursprüngliche Host-IP und Volume prüfen")
 	}
-	password, err := privateFile(filepath.Join(private, "admin-password.txt"), 1024)
-	if err != nil || len(strings.TrimSpace(string(password))) < 16 {
-		return "", errors.New("Private Admin-Passwortdatei im Volume prüfen")
+	if exists(filepath.Join(dir, "state", "users")) {
+		return "", nil
 	}
-	return strings.TrimSpace(string(password)), nil
+	return initialPassword(private)
+
 }
 
 // Validate the real certificate, Host check and authentication challenge

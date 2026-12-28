@@ -3,7 +3,7 @@
 
 # Server über die Weboberfläche einrichten
 
-Bei einer laufenden Zentrale genügt die Anmeldung als `admin`. Öffne bei [Docker Compose](../docker.md) die HTTPS-Adresse des Hosts auf Port 8788. Beim [Installationsassistenten](Installation.md) ist die Verwaltung standardmäßig [lokal auf Port 8787](http://127.0.0.1:8787/#network) erreichbar. Für eine neue Zentrale ohne Assistenten zuerst die [manuelle Einrichtung](#zentrale-manuell-starten) durchführen.
+Für die Einrichtung als [Inhaber oder Administrator](Benutzer.md#rechte-vergeben) anmelden. Öffne bei [Docker Compose](../docker.md) die HTTPS-Adresse des Hosts auf Port 8788. Beim [Installationsassistenten](Installation.md) ist die Verwaltung standardmäßig [lokal auf Port 8787](http://127.0.0.1:8787/#network) erreichbar. Für eine neue Zentrale ohne Assistenten zuerst die [manuelle Einrichtung](#zentrale-manuell-starten) durchführen.
 
 ## Server hinzufügen
 
@@ -36,6 +36,6 @@ export MONITOR_ADMIN_PASSWORD
 ./bin/monitor serve -config "" -listen 10.40.0.10:9443 -web 8787
 ```
 
-Als `admin` auf der [Serverseite](http://127.0.0.1:8787/#network) anmelden. Wer ausschließlich SSH-Ziele nutzt, kann `-listen` weglassen. Für die zusätzliche Modellbewertung die [Startoptionen für den Hybridbetrieb](Ereignis-Transformer.md#hybridbetrieb) wählen. Der erste Start ist im Vorschaumodus.
+Beim ersten Start entsteht das Inhaberkonto `admin` in `state/users/`. Damit auf der [Serverseite](http://127.0.0.1:8787/#network) anmelden. Wer ausschließlich SSH-Ziele nutzt, kann `-listen` weglassen. Für die zusätzliche Modellbewertung die [Startoptionen für den Hybridbetrieb](Ereignis-Transformer.md#hybridbetrieb) wählen. Der erste Start ist im Vorschaumodus.
 
-Die [Verwaltung im LAN](Serverliste.md#verwaltung-im-lan-für-die-manuelle-einrichtung) ist optional. Bei späteren Starts die vorhandenen Zertifikate und das bisherige Datenverzeichnis weiterverwenden. Nur das Passwort für die Verwaltung einlesen und exportieren, anschließend den `serve`-Befehl erneut ausführen.
+Die [Verwaltung im LAN](Serverliste.md#verwaltung-im-lan-für-die-manuelle-einrichtung) ist optional. Nach dem ersten Lauf mit `unset MONITOR_ADMIN_PASSWORD` die Variable aus der Shell entfernen. Bei späteren Starts auch im Autostart nur den `serve`-Befehl mit den vorhandenen Zertifikaten und demselben Zustandsverzeichnis verwenden. [Passwortänderungen und lokaler Reset](Benutzer.md) wirken direkt auf die gespeicherten Konten.

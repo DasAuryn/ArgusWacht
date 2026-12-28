@@ -30,6 +30,18 @@ func TestLinuxServiceActivation(t *testing.T) {
 	}{
 		{"new client", "client", "native", "-NewAccount", "", 0, false},
 		{"server", "server", "", "-ExistingAccount", "", 0, false},
+		{"server initialized", "server", "", "-NewAccount", "marker", 1, false},
+		{"server extra data", "server", "", "-NewAccount", "extra", 1, false},
+		{"server no database", "server", "", "-NewAccount", "missing", 1, false},
+		{"server empty database", "server", "", "-NewAccount", "empty", 1, false},
+		{"server linked state", "server", "", "-NewAccount", "state-link", 1, false},
+		{"server linked users", "server", "", "-NewAccount", "directory-link", 1, false},
+		{"server linked database", "server", "", "-NewAccount", "file-link", 1, false},
+		{"server shared database", "server", "", "-NewAccount", "hard-link", 1, false},
+		{"server public database", "server", "", "-NewAccount", "public", 1, false},
+		{"server public users", "server", "", "-NewAccount", "public-users", 1, false},
+		{"server foreign database", "server", "", "-NewAccount", "foreign", 1, false},
+		{"client unexpected users", "client", "native", "-NewAccount", "users", 1, false},
 		{"Docker absent", "client", "native,docker", "-ExistingAccount", "no-socket", 0, false},
 		{"Docker dependencies", "client", "native,docker", "-ExistingAccount", "apt", 0, true},
 		{"utilities already installed", "client", "native,docker", "-ExistingAccount", "tools", 0, true},
@@ -115,6 +127,9 @@ func TestLinuxServiceActivation(t *testing.T) {
 			write(app+"/monitor", "installed binary\n")
 			write(app+"/installation.json", "installed configuration")
 			write(app+"/private/"+identity+"/key.pem", "paired identity")
+			if tc.role == "server" || tc.scenario == "users" {
+				serverStateFixture(t, app, tc.scenario)
+			}
 			c := installation{Role: tc.role, Sources: tc.sources}
 			if err := c.serviceFiles(app, "linux"); err != nil {
 				t.Fatal(err)
@@ -174,6 +189,20 @@ func TestLinuxServiceActivation(t *testing.T) {
 			calls := read(root + "/calls")
 			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.wantExit {
 				t.Fatalf("exit %v, want %d\n%s\n%s", err, tc.wantExit, output, calls)
+			}
+			if tc.role == "server" && tc.wantExit != 0 || tc.scenario == "users" {
+				if calls != "show -p LoadState --value "+primary+"\n" {
+					t.Fatalf("non-pristine state changed the system: %q", calls)
+				}
+				return
+			}
+			if tc.role == "server" {
+				if !strings.Contains(calls, "chown 501 state/users/users.sqlite state/users\nchown 501 state\n") ||
+					read(app+"/state/users/users.sqlite") != "account data" {
+					t.Fatalf("database was not handed to the service intact: %s", calls)
+				}
+			} else if strings.Contains(calls, "state/users") {
+				t.Fatal("client changed server account files")
 			}
 			if existing && (read(app+"/state/preserved") != "history" ||
 				read(app+"/installation.json") != "installed configuration" || read(app+"/private/identity/key.pem") != "paired identity" ||
@@ -240,6 +269,108 @@ func TestLinuxServiceActivation(t *testing.T) {
 	}
 }
 
+func serverStateFixture(t *testing.T, app, scenario string) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := app + "/state"
+	users := state + "/users"
+	database := users + "/users.sqlite"
+	must(os.Mkdir(users, 0700))
+	if scenario == "missing" {
+		return
+	}
+	must(os.WriteFile(database, []byte("account data"), 0600))
+	switch scenario {
+	case "empty":
+		must(os.Truncate(database, 0))
+	case "marker":
+		must(os.WriteFile(state+"/.users-initialized", nil, 0600))
+	case "extra":
+		must(os.WriteFile(users+"/users.sqlite-journal", nil, 0600))
+	case "state-link":
+		must(os.Rename(state, app+"/elsewhere"))
+		must(os.Symlink(app+"/elsewhere", state))
+	case "directory-link":
+		must(os.Rename(users, app+"/elsewhere"))
+		must(os.Symlink(app+"/elsewhere", users))
+	case "file-link":
+		must(os.Rename(database, app+"/elsewhere"))
+		must(os.Symlink(app+"/elsewhere", database))
+	case "hard-link":
+		must(os.Link(database, app+"/elsewhere"))
+	case "public":
+		must(os.Chmod(database, 0644))
+	case "public-users":
+		must(os.Chmod(users, 0755))
+	}
+}
+
+// Keep the real state checks, but replace every privileged tool and use
+// a temporary Library tree. The shell can only resolve the mocks below.
+func TestMacServerServiceActivation(t *testing.T) {
+	const mocks = `
+id() { case "$*" in '-u') echo 0 ;; '-u svc_test'|'-G svc_test') echo 501 ;; *) exit 1 ;; esac; }
+stat() { echo 0:755; }
+find() { if [ "$1" = state ]; then /usr/bin/find "$@"; fi; }
+dscl() { echo 'UniqueID: 501'; }
+launchctl() { return 1; }
+mktemp() { echo "$ROOT/service.plist"; }
+plutil() { if [ "$1" = -extract ]; then echo server; fi; }
+chown() { echo "chown $*"; }
+chmod() { echo "chmod $*"; }
+ln() { echo published; }
+rm() { :; }
+`
+	for _, scenario := range []string{"fresh", "marker", "extra", "missing", "empty", "state-link", "directory-link", "file-link", "hard-link", "public", "public-users"} {
+		t.Run(scenario, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			app := root + "/Library/SmartPSA"
+			for _, dir := range []string{app + "/state", app + "/private/server", root + "/Library/LaunchDaemons"} {
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			serverStateFixture(t, app, scenario)
+			for _, path := range []string{"monitor", "register-server-macos.sh", "installation.json", "private/admin-password.txt",
+				"private/server/ca.pem", "private/server/cert.pem", "private/server/key.pem"} {
+				if err := os.WriteFile(app+"/"+path, []byte("fixture"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script := strings.NewReplacer(
+				"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "PATH=/nonexistent",
+				"/usr/bin/", "", "/usr/sbin/", "", "/bin/", "",
+				"/Library", `"$ROOT"/Library`, "</dev/tty", "", ">/dev/tty", "",
+			).Replace(string(registerMac))
+			if !strings.Contains(script, "PATH=/nonexistent") || strings.Contains(script, "/bin/") ||
+				strings.Contains(script, "/sbin/") || strings.Contains(script, "/dev/tty") {
+				t.Fatal("registration script escaped the sandbox")
+			}
+			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", mocks+script, app+"/register-server-macos.sh", "-ExistingAccount")
+			cmd.Dir, cmd.Env = root, []string{"ROOT=" + root, "PATH=/nonexistent"}
+			cmd.Stdin = strings.NewReader("svc_test\n")
+			output, err := cmd.CombinedOutput()
+			calls := string(output)
+			if scenario == "fresh" {
+				if err != nil || !strings.Contains(calls, "chown 501 ") ||
+					!strings.Contains(calls, " state/users/users.sqlite state/users state\n") || !strings.Contains(calls, "published") {
+					t.Fatalf("database handoff failed: %v\n%s", err, calls)
+				}
+			} else if err == nil || !strings.Contains(calls, "Benutzerdatenbank") || strings.Contains(calls, "chown") || strings.Contains(calls, "published") {
+				t.Fatalf("unsafe server state: %v\n%s", err, calls)
+			}
+		})
+	}
+}
+
 const activationMock = `#!/bin/sh
 set -eu
 name=${0##*/}
@@ -264,8 +395,11 @@ case "$name" in
         /bin/mv "$3" monitor ;;
     rm) exit 0 ;; # The enclosing Go test removes the entire private directory.
     getent) [ "$*" = 'group systemd-journal' ] ;;
-    stat) echo 0 ;;
-    find) exit 0 ;;
+    stat)
+        if [ "$SCENARIO" = foreign ] && [ "$3" = state/users/users.sqlite ]; then echo 501; else echo 0; fi ;;
+    find)
+        if [ "$1" = state ]; then exec /usr/bin/find "$@"; fi
+        exit 0 ;;
     runuser) [ "$4" = test ] && [ "$5" = -r ] && [ -f "$6" ] ;;
     chown|chmod|useradd) echo "$name $*" >>"$ROOT/calls" ;;
     apt-get|dnf)
