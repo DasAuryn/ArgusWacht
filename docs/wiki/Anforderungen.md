@@ -5,6 +5,8 @@
 
 Die Zentrale kann Ereignisse vollständig auf der CPU verarbeiten und trainiert ihr Modell dort. Sie braucht weder GPU noch Python, Ollama, externe Modellgewichte oder eine Cloud-API. Mit fertiger Binärdatei entfällt die Go-Installation. Für den Build aus dem Quellcode gilt **Go 1.26.0 oder neuer**. Beim ersten Build werden die Go-Module aus `go.mod` benötigt.
 
+Für die [Linux-Installation aus dem Quellcode](Installation.md#aus-dem-quellcode-installieren) mit `./install.sh` sind Bash, systemd und für die Dienstregistrierung Administratorrechte erforderlich. Das Skript kann eine passende Go-Version im eigenen Benutzerkonto einrichten. Für den [direkten Browserzugriff im LAN](Installation.md#browserzugriff-im-lan) eine feste private LAN-IP der Zentrale reservieren und bei Verwendung eines DNS-Namens dessen Auflösung auf der Zentrale und am Arbeitsplatz prüfen.
+
 Die regulären Linux-Programme für Zentrale und Client benötigen glibc einschließlich des dynamischen Laders. Wer ein statisches Linux-Programm für ein System ohne glibc benötigt, kann mit `CGO_ENABLED=0 go build -tags cpuonly -o monitor .` bauen. Bei diesem Build entfallen der GPU-Schalter und der USB-Zugriff für das [Funkspektrum](Funkspektrum.md).
 
 Für **Lernen → GPU verwenden** benötigt ihr auf dem Server eine geeignete GPU, eine OpenCL-Laufzeit mit Compiler für OpenCL C 1.2 und Gerätezugriff für das Dienstkonto. Windows x64, Linux AMD64 und ARM64 sowie macOS Intel und Apple Silicon enthalten die Anbindung. Die tatsächliche Eignung prüft die [Zentrale](Ereignis-Transformer.md#gpu-der-zentrale) vor der Nutzung. Der Speicher des Treibers kommt zu den CPU-Richtwerten hinzu.
@@ -39,10 +41,11 @@ Der macOS-Build für Apple Silicon belegt mit eingebettetem SQLite rund 19 MiB, 
 
 | Richtung | Standardport | Verwendung |
 | --- | --- | --- |
-| Browser → Zentrale | TCP 8787 | Lokal auf 127.0.0.1, im LAN nur mit `-web-ip` und HTTPS |
+| Browser → Zentrale | TCP 8787 | Lokal per HTTP auf `127.0.0.1`. Linux-Dienst optional mit `-web-ip` zusätzlich per HTTPS im LAN. Firewall auf das Verwaltungsnetz beschränken |
 | Browser → Docker-Host | TCP 8788 | [Webverwaltung mit Docker Compose](../docker.md) per HTTPS auf der privaten Host-IP |
 | Mobilgerät → Zentrale | TCP 9643 | [Lokale Alarmierung per App](../../mobile/README.md) per HTTPS, optional |
 | Sammler → Zentrale | TCP 9443 | TLS 1.3 für Sammler und die [Kopplung](Installation.md#client-per-nummer-koppeln). Der Nummernvergleich benötigt eine direkte TLS-Verbindung mit ALPN. Neue Clientanfragen verwenden `arguswacht-request/1`, gezielte Kopplungen `arguswacht-pair/1`. |
+| Zentrale → GitHub | TCP 443 | [Server-Updates](Updates.md) prüfen und nach Freigabe beziehen. Ziele sind `api.github.com`, `github.com` und die Download-Hosts `release-assets.githubusercontent.com` und `objects.githubusercontent.com`. |
 | Zentrale → Zielserver | TCP 22, konfigurierbar | Nur für per SSH abgefragte Rechner |
 | Zentrale → Kontoverzeichnis | TCP 636 oder 443 | Optional für LDAPS oder Keycloak über HTTPS |
 | Zentrale → öffentliche Statusseiten | TCP 443 | Optional für die gewählten [Anbieter](Anbieterstatus.md), mit DNS-Auflösung |

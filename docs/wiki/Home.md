@@ -9,6 +9,8 @@ Mit ArgusWacht überwachen Feuerwehren und Leitstellen ihre IT vor Ort. Die Soft
 
 Für eine Testinstallation mit fertigen Paketen sind die [Paketwahl, Abnahme und Wiederherstellung](Rollout.md) beschrieben.
 
+**Schon installiert?** [Linux-Zentrale öffnen](Installation.md#linux-zentrale-öffnen) · [Bestehende Installation aktualisieren](Updates.md) · [Startprobleme beheben](Betrieb.md#linux-zentrale-startet-immer-wieder)
+
 ## Zentrale starten
 
 Zuerst die [Anforderungen und Netzwerkverbindungen](Anforderungen.md) und die [Datenschutz-Checkliste](../datenschutz.md) durchgehen. Anschließend einen Installationsweg wählen.
@@ -16,8 +18,9 @@ Zuerst die [Anforderungen und Netzwerkverbindungen](Anforderungen.md) und die [D
 | Gewünschter Betrieb | Anleitung | Webverwaltung beim ersten Start |
 | --- | --- | --- |
 | Container auf einem Server, einer VM oder einem Raspberry Pi | [Docker Compose](../docker.md) | HTTPS auf der privaten Host-IP, Port 8788 |
+| Linux-Zentrale aus dem Git-Projekt, auch ohne Bildschirm | [`./install.sh` im Projektordner](Installation.md#aus-dem-quellcode-installieren) | [Lokal, per SSH oder per HTTPS im LAN](Installation.md#linux-zentrale-öffnen) |
 | Native Testinstallation im Vordergrund | [Webeinrichtung](Installation.md#einrichtung-im-browser) | Lokal auf dem Server, Port 8787 |
-| Systemdienst unter Linux, Windows oder macOS | [Installationsassistent](Installation.md) | Lokal auf dem Server, Port 8787 |
+| Fertiges Paket als Systemdienst unter Linux, Windows oder macOS | [Installationsassistent](Installation.md#installation-als-systemdienst) | Lokal auf dem Server, Port 8787 |
 | Manueller Start aus dem Quellcode | [Zentrale manuell starten](Server.md#zentrale-manuell-starten) | Lokal auf dem Server, Port 8787 |
 | Server und Freigaben als Datei pflegen | [Statische Serverliste](Serverliste.md) | [Lokale Verwaltung oder HTTPS im LAN](Serverliste.md#verwaltung-im-lan-für-die-manuelle-einrichtung) |
 

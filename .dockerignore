@@ -13,6 +13,7 @@
 !docs/licenses/go-qrcode.txt
 !docs/licenses/purego.txt
 !internal/gpu/kernel/event_forward.cl
+!internal/serverupdate/server.pub
 !*.go
 !internal/**/*.go
 **/*_test.go
@@ -26,7 +27,7 @@
 !internal/console/login.js
 !internal/console/groupalarm-flow.json
 !internal/console/groupalarm-messenger-flow.json
-!internal/console/smart-psa-docker-events.service
+!internal/console/arguswacht-docker-events.service
 !examples/policy.json
 !examples/transformer/model.json
 !examples/transformer/train.txt
@@ -35,6 +36,6 @@
 !examples/register-service.ps1
 !examples/register-server-macos.sh
 !examples/register-service.sh
-!examples/smart-psa.service
+!examples/arguswacht.service
 !examples/setup-docker-export.sh
-!examples/smart-psa-docker-logrotate
+!examples/arguswacht-docker-logrotate

@@ -34,12 +34,14 @@ $installation = Get-Content -LiteralPath $config -Encoding UTF8 -Raw | ConvertFr
 if ($installation.role -isnot [string]) { throw 'Rolle in installation.json fehlt' }
 switch -CaseSensitive ($installation.role) {
     'client' {
-        $name = 'SmartPSACollector'
-        $display = 'Smart PSA Collector'
+        $name = 'ArgusWachtCollector'
+        $legacyName = 'SmartPSACollector'
+        $display = 'ArgusWacht Collector'
     }
     'server' {
-        $name = 'SmartPSAServer'
-        $display = 'Smart PSA Server'
+        $name = 'ArgusWachtServer'
+        $legacyName = 'SmartPSAServer'
+        $display = 'ArgusWacht Server'
         # Modify on state is inherited by the database and SQLite sidecars.
         # Check each level before descending or changing any ACLs.
         $entry = Get-Item -LiteralPath $state -Force
@@ -62,7 +64,9 @@ switch -CaseSensitive ($installation.role) {
     }
     default { throw 'Rolle in installation.json muss client oder server sein' }
 }
-if (Get-Service -Name $name -ErrorAction SilentlyContinue) { throw "Dienst bereits installiert: $name" }
+foreach ($existing in $name, $legacyName) {
+    if (Get-Service -Name $existing -ErrorAction SilentlyContinue) { throw "Dienst bereits installiert: $existing" }
+}
 $command = '"{0}" start -windows-service' -f $program
 $user = if ($NewAccount) { "NT SERVICE\$name" } elseif ($ExistingAccount) { 'vorhandenes Konto' } else { $Credential.UserName }
 $action = "Dienst fuer $user registrieren, Lesen und Ausfuehren im Programmordner und Aendern in state erlauben"
@@ -114,7 +118,7 @@ if ($NewAccount) {
     $sid = [System.Security.Principal.NTAccount]::new($user).Translate([System.Security.Principal.SecurityIdentifier])
 }
 
-function Grant-SmartPSAServiceAccess([string] $Path, [System.Security.AccessControl.FileSystemRights] $Rights) {
+function Grant-ArgusWachtServiceAccess([string] $Path, [System.Security.AccessControl.FileSystemRights] $Rights) {
     $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
     $access = Get-Acl -LiteralPath $Path
     $access.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
@@ -126,8 +130,8 @@ function Grant-SmartPSAServiceAccess([string] $Path, [System.Security.AccessCont
 $oldRoot = Get-Acl -LiteralPath $PSScriptRoot
 $oldState = Get-Acl -LiteralPath $state
 try {
-    Grant-SmartPSAServiceAccess -Path $PSScriptRoot -Rights ReadAndExecute
-    Grant-SmartPSAServiceAccess -Path $state -Rights Modify
+    Grant-ArgusWachtServiceAccess -Path $PSScriptRoot -Rights ReadAndExecute
+    Grant-ArgusWachtServiceAccess -Path $state -Rights Modify
     if (-not [System.Diagnostics.EventLog]::SourceExists($name)) {
         New-EventLog -LogName Application -Source $name
     }
@@ -154,7 +158,7 @@ try {
     catch { Write-Warning "Rechte in state pruefen: $_" }
     throw
 }
-function Grant-SmartPSAEventLogAccess {
+function Grant-ArgusWachtEventLogAccess {
     $role = (Get-CimInstance -ClassName Win32_ComputerSystem -Property DomainRole).DomainRole
     if ($role -in 4, 5) { throw 'Auf Domaenencontrollern die Leserechte manuell vergeben. Keine Gruppe geaendert.' }
     if ($null -eq $role -or $role -notin 0, 1, 2, 3) { throw 'Computerrolle unklar. Keine Gruppe geaendert.' }
@@ -166,7 +170,7 @@ function Grant-SmartPSAEventLogAccess {
     Write-Output "Lokale Gruppe Event Log Readers fuer $user eingerichtet."
 }
 
-function Grant-SmartPSAExportRead([string] $Path) {
+function Grant-ArgusWachtExportRead([string] $Path) {
     # Reject junctions in the directory chain as well as redirected files.
     $parent = [System.IO.Directory]::GetParent($Path)
     while ($null -ne $parent) {
@@ -197,10 +201,10 @@ $pending = @()
 foreach ($source in $sources) {
     try {
         if ($source -ceq 'native') {
-            Grant-SmartPSAEventLogAccess
+            Grant-ArgusWachtEventLogAccess
         } else {
             foreach ($path in $exports[$source]) {
-                Grant-SmartPSAExportRead -Path $path
+                Grant-ArgusWachtExportRead -Path $path
             }
         }
     } catch {

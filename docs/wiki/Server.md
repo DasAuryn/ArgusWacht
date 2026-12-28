@@ -3,7 +3,9 @@
 
 # Server über die Weboberfläche einrichten
 
-Für die Einrichtung als [Inhaber oder Administrator](Benutzer.md#rechte-vergeben) anmelden. Öffne bei [Docker Compose](../docker.md) die HTTPS-Adresse des Hosts auf Port 8788. Beim [Installationsassistenten](Installation.md) ist die Verwaltung standardmäßig [lokal auf Port 8787](http://127.0.0.1:8787/#network) erreichbar. Für eine neue Zentrale ohne Assistenten zuerst die [manuelle Einrichtung](#zentrale-manuell-starten) durchführen.
+Für die Einrichtung als [Inhaber oder Administrator](Benutzer.md#rechte-vergeben) anmelden. Nach der [Dienstinstallation mit `./install.sh`](Installation.md) läuft die [Linux-Zentrale](Installation.md#linux-zentrale-öffnen) bereits. Direkt auf der Zentrale ist die Verwaltung standardmäßig [lokal auf Port 8787](http://127.0.0.1:8787/#network) erreichbar. Am Arbeitsplatz die eingerichtete [HTTPS-Adresse im LAN](Installation.md#browserzugriff-im-lan) verwenden. Bei [Docker Compose](../docker.md) gilt die HTTPS-Adresse des Hosts auf Port 8788.
+
+Für eine neue Zentrale ohne Assistenten zuerst die [manuelle Einrichtung](#zentrale-manuell-starten) durchführen.
 
 ## Server hinzufügen
 
@@ -26,7 +28,7 @@ Der technische Alias, das Zertifikat und der Ereignisverlauf bleiben erhalten. D
 
 ## Zentrale manuell starten
 
-Für die manuelle Einrichtung einer neuen Zentrale ohne Installationsassistent und ohne statische Serverliste die folgenden Befehle in Bash oder Zsh verwenden. Im Beispiel ist `10.40.0.10` die **LAN-Adresse der Zentrale**. Diese Adresse durch die eigene ersetzen. Das leere Argument bei `-config` wählt ausschließlich die Serververwaltung im Web. `init` nur einmal ausführen. Bei `read` ein zufälliges Passwort mit mindestens 16 Zeichen eingeben. Die Eingabe bleibt unsichtbar.
+Die folgenden Befehle in Bash oder Zsh gelten ausschließlich für eine neue Zentrale ohne Installationsassistent, Systemdienst und statische Serverliste. Im Beispiel ist `10.40.0.10` die **LAN-Adresse der Zentrale**. Diese Adresse durch die eigene ersetzen. Das leere Argument bei `-config` wählt ausschließlich die Serververwaltung im Web. `init` nur einmal ausführen. Bei `read` ein zufälliges Passwort mit mindestens 16 Zeichen eingeben. Die Eingabe bleibt unsichtbar.
 
 ```sh
 go build -trimpath -o bin/monitor .

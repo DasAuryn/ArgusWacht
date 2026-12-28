@@ -5,11 +5,12 @@
 
 **Einstieg**
 
-- [Rollout und Testpakete](Rollout.md)
 - [Demo](Demo.md)
 - [Anforderungen und Ports](Anforderungen.md)
 - [Docker Compose](../docker.md)
 - [Server und Client installieren](Installation.md)
+- [Updates](Updates.md)
+- [Rollout und Testpakete](Rollout.md)
 - [Benutzer und Passwörter](Benutzer.md)
 - [Server hinzufügen](Server.md)
 - [Statische Serverliste](Serverliste.md)

@@ -18,11 +18,6 @@ import (
 // repair and update paths. Never expose real package managers, systemctl, or user tools
 // to the subprocess, even when the test runner itself is root.
 func TestLinuxServiceActivation(t *testing.T) {
-	const (
-		client   = "smart-psa-client.service"
-		server   = "smart-psa-server.service"
-		exporter = "smart-psa-docker-events.service"
-	)
 	for _, tc := range []struct {
 		name, role, sources, mode, scenario string
 		wantExit                            int
@@ -30,6 +25,11 @@ func TestLinuxServiceActivation(t *testing.T) {
 	}{
 		{"new client", "client", "native", "-NewAccount", "", 0, false},
 		{"server", "server", "", "-ExistingAccount", "", 0, false},
+		{"existing legacy server", "server", "", "-NewAccount", "old-service", 1, false},
+		{"existing legacy client", "client", "native", "-NewAccount", "old-service", 1, false},
+		{"legacy repair", "client", "native,docker", "--repair", "legacy-existing", 0, true},
+		{"legacy update client", "client", "native", "--update-client", "legacy-update", 0, false},
+		{"conflicting clients", "client", "native", "--repair", "conflict", 1, false},
 		{"server initialized", "server", "", "-NewAccount", "marker", 1, false},
 		{"server extra data", "server", "", "-NewAccount", "extra", 1, false},
 		{"server no database", "server", "", "-NewAccount", "missing", 1, false},
@@ -70,7 +70,15 @@ func TestLinuxServiceActivation(t *testing.T) {
 				t.Fatal(err)
 			}
 			bin, units := root+"/bin", root+"/units"
-			app := root + "/apps/smart-psa-" + tc.role
+			prefix := "arguswacht"
+			if strings.HasPrefix(tc.scenario, "legacy-") {
+				prefix = "smart-psa"
+				tc.scenario = strings.TrimPrefix(tc.scenario, "legacy-")
+			}
+			client := prefix + "-client.service"
+			server := prefix + "-server.service"
+			exporter := prefix + "-docker-events.service"
+			app := root + "/apps/" + prefix + "-" + tc.role
 			primary, identity := client, "identity"
 			if tc.role == "server" {
 				primary, identity = server, "server"
@@ -130,9 +138,22 @@ func TestLinuxServiceActivation(t *testing.T) {
 			if tc.role == "server" || tc.scenario == "users" {
 				serverStateFixture(t, app, tc.scenario)
 			}
+			if tc.role == "server" {
+				write(app+"/private/web-ip.txt", "192.168.10.77\n")
+			}
 			c := installation{Role: tc.role, Sources: tc.sources}
 			if err := c.serviceFiles(app, "linux"); err != nil {
 				t.Fatal(err)
+			}
+			if prefix == "smart-psa" {
+				legacy := strings.Replace(read(app+"/arguswacht.service"), "ArgusWacht Systemüberwachung", "Smart PSA Systemüberwachung", 1)
+				write(app+"/smart-psa.service", legacy)
+				if strings.Contains(tc.sources, "docker") {
+					write(app+"/"+exporter, "legacy exporter")
+				}
+			}
+			if tc.scenario == "old-service" || tc.scenario == "conflict" {
+				write(units+"/smart-psa-"+tc.role+".service", "old installation")
 			}
 			if strings.Contains(tc.sources, "docker") {
 				write(app+"/setup-docker-export.sh", activationExporter)
@@ -153,7 +174,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 					write(root+"/main.go", "package main\n")
 					write(root+"/stub-monitor", "#!/bin/sh\n[ \"$*\" = version ]\n")
 				}
-				unit := strings.Replace(read(app+"/smart-psa.service"), "User=svc_monitor", "User=svc_test", 1)
+				unit := strings.Replace(read(app+"/"+prefix+".service"), "User=svc_monitor", "User=svc_test", 1)
 				if tc.scenario == "foreign-client" {
 					unit += "ExecStartPost=/other\n"
 				}
@@ -183,21 +204,29 @@ func TestLinuxServiceActivation(t *testing.T) {
 
 			cmd := exec.CommandContext(t.Context(), tool, args...)
 			cmd.Dir = root
-			cmd.Env = []string{"PATH=" + bin, "ROOT=" + root, "HOME=" + root, "SCENARIO=" + tc.scenario}
+			cmd.Env = []string{"PATH=" + bin, "ROOT=" + root, "HOME=" + root, "SCENARIO=" + tc.scenario, "PREFIX=" + prefix}
 			cmd.Stdin = strings.NewReader("svc_test\n")
 			output, err := cmd.CombinedOutput()
 			calls := read(root + "/calls")
 			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.wantExit {
 				t.Fatalf("exit %v, want %d\n%s\n%s", err, tc.wantExit, output, calls)
 			}
+			if tc.scenario == "old-service" || tc.scenario == "conflict" {
+				if strings.Contains(calls, "enable") || strings.Contains(calls, "chown") || strings.Contains(calls, "useradd") ||
+					read(units+"/smart-psa-"+tc.role+".service") != "old installation" {
+					t.Fatalf("changed existing installation: %s", calls)
+				}
+				return
+			}
 			if tc.role == "server" && tc.wantExit != 0 || tc.scenario == "users" {
-				if calls != "show -p LoadState --value "+primary+"\n" {
+				if calls != "show -p LoadState --value "+primary+"\nshow -p LoadState --value smart-psa-"+tc.role+".service\n" {
 					t.Fatalf("non-pristine state changed the system: %q", calls)
 				}
 				return
 			}
 			if tc.role == "server" {
-				if !strings.Contains(calls, "chown 501 state/users/users.sqlite state/users\nchown 501 state\n") ||
+				if !strings.Contains(calls, "chmod 0400 private/web-ip.txt\nchown 501 private/web-ip.txt\n") ||
+					!strings.Contains(calls, "chown 501 state/users/users.sqlite state/users\nchown 501 state\n") ||
 					read(app+"/state/users/users.sqlite") != "account data" {
 					t.Fatalf("database was not handed to the service intact: %s", calls)
 				}
@@ -244,7 +273,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 				if (start >= 0) != wantStart || (active >= 0) != wantStart || wantStart && !(reload >= 0 && reload < start && start < active) {
 					t.Fatalf("unexpected service actions for %s\n%s", unit, calls)
 				}
-				wantActive := wantStart && !(unit == primary && tc.wantExit == 1 || unit == exporter && tc.wantExit == 3)
+				wantActive := unit != server && wantStart && !(unit == primary && tc.wantExit == 1 || unit == exporter && tc.wantExit == 3)
 				if strings.Contains(string(output), unit+" ist aktiv") != wantActive {
 					t.Fatalf("incorrect status for %s\n%s", unit, output)
 				}
@@ -326,19 +355,24 @@ chmod() { echo "chmod $*"; }
 ln() { echo published; }
 rm() { :; }
 `
-	for _, scenario := range []string{"fresh", "marker", "extra", "missing", "empty", "state-link", "directory-link", "file-link", "hard-link", "public", "public-users"} {
+	for _, scenario := range []string{"fresh", "legacy", "marker", "extra", "missing", "empty", "state-link", "directory-link", "file-link", "hard-link", "public", "public-users"} {
 		t.Run(scenario, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}
-			app := root + "/Library/SmartPSA"
+			app := root + "/Library/ArgusWacht"
 			for _, dir := range []string{app + "/state", app + "/private/server", root + "/Library/LaunchDaemons"} {
 				if err := os.MkdirAll(dir, 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
 			serverStateFixture(t, app, scenario)
+			if scenario == "legacy" {
+				if err := os.WriteFile(root+"/Library/LaunchDaemons/de.smart-psa.server.plist", nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for _, path := range []string{"monitor", "register-server-macos.sh", "installation.json", "private/admin-password.txt",
 				"private/server/ca.pem", "private/server/cert.pem", "private/server/key.pem"} {
 				if err := os.WriteFile(app+"/"+path, []byte("fixture"), 0600); err != nil {
@@ -360,9 +394,13 @@ rm() { :; }
 			output, err := cmd.CombinedOutput()
 			calls := string(output)
 			if scenario == "fresh" {
-				if err != nil || !strings.Contains(calls, "chown 501 ") ||
+				if err != nil || !strings.Contains(calls, "chown 501 ") || !strings.Contains(calls, "de.arguswacht.server.plist") ||
 					!strings.Contains(calls, " state/users/users.sqlite state/users state\n") || !strings.Contains(calls, "published") {
 					t.Fatalf("database handoff failed: %v\n%s", err, calls)
+				}
+			} else if scenario == "legacy" {
+				if err == nil || !strings.Contains(calls, "de.smart-psa.server.plist") || strings.Contains(calls, "chown") || strings.Contains(calls, "published") {
+					t.Fatalf("modified an existing installation: %v\n%s", err, calls)
 				}
 			} else if err == nil || !strings.Contains(calls, "Benutzerdatenbank") || strings.Contains(calls, "chown") || strings.Contains(calls, "published") {
 				t.Fatalf("unsafe server state: %v\n%s", err, calls)
@@ -388,10 +426,10 @@ case "$name" in
             *) exit 1 ;;
         esac ;;
     install)
-        [ "$PWD" = "$ROOT/apps/smart-psa-client" ] && [ "$7" = -- ] || exit 1
+        [ "$PWD" = "$ROOT/apps/$PREFIX-client" ] && [ "$7" = -- ] || exit 1
         sed -n p "$8" > "$9" ;;
     mv)
-        [ "$PWD" = "$ROOT/apps/smart-psa-client" ] && [ "$4" = monitor ] || exit 1
+        [ "$PWD" = "$ROOT/apps/$PREFIX-client" ] && [ "$4" = monitor ] || exit 1
         /bin/mv "$3" monitor ;;
     rm) exit 0 ;; # The enclosing Go test removes the entire private directory.
     getent) [ "$*" = 'group systemd-journal' ] ;;
@@ -411,8 +449,8 @@ case "$name" in
     systemctl)
         echo "$*" >>"$ROOT/calls"
         case "$*" in
-            "--system show --property=Version --value"|"enable smart-psa-client.service"|"restart smart-psa-client.service") exit 0 ;;
-            "is-active --quiet smart-psa-client.service")
+            "--system show --property=Version --value"|"enable $PREFIX-client.service"|"restart $PREFIX-client.service") exit 0 ;;
+            "is-active --quiet $PREFIX-client.service")
                 if [ "$SCENARIO" = rollback ] && [ ! -e "$ROOT/failed" ]; then : >"$ROOT/failed"; exit 1; fi
                 [ "$SCENARIO" != inactive ] ;;
             "show -p LoadState --value "*) echo not-found ;;
@@ -420,7 +458,7 @@ case "$name" in
             "show -p DropInPaths --value "*) if [ "$SCENARIO" = drop-in ]; then echo custom.conf; fi ;;
             daemon-reload) exit 0 ;;
             "enable --now "*) [ -f "$ROOT/units/$3" ] ;;
-            "is-active --quiet "*) [ "$SCENARIO/$3" != export-inactive/smart-psa-docker-events.service ] ;;
+            "is-active --quiet "*) [ "$SCENARIO/$3" != export-inactive/$PREFIX-docker-events.service ] ;;
             *) exit 1 ;;
         esac ;;
     *) exit 1 ;;
@@ -432,6 +470,6 @@ set -eu
 echo "setup $*" >>"$ROOT/calls"
 [ "$1" = svc_test ] && [ -f "$ROOT/packages" ] || exit 1
 [ "$SCENARIO" != skip ] || exit 0
-sed -n p smart-psa-docker-events.service >"$ROOT/units/smart-psa-docker-events.service"
+sed -n p "$PREFIX-docker-events.service" >"$ROOT/units/$PREFIX-docker-events.service"
 : >"$ROOT/logs/smart-psa/docker.jsonl"
 `

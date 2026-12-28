@@ -267,7 +267,9 @@ async function refresh() {
     }
   } catch (err) {
     $('error').hidden = false;
-    $('error').textContent = 'Daten konnten nicht aktualisiert werden. Die Anzeige kann veraltet sein.';
+    $('error').textContent = serverUpdates.restarting()
+      ? 'Während des Updates ist die Zentrale kurz nicht erreichbar. Die Verbindung wird automatisch erneut geprüft.'
+      : 'Daten konnten nicht aktualisiert werden. Die Anzeige kann veraltet sein.';
     $('connection').textContent = 'Keine Verbindung';
     document.body.classList.add('lost');
     if (displayedRequest) {
@@ -770,15 +772,15 @@ function sourceRow(h, id, names) {
   if (id === 'docker' && h.platform === 'linux' && !viewer()) {
     const help = node('details', 'sourceHelp');
     const download = node('a', 'textAction', 'systemd-Vorlage herunterladen');
-    download.href = '/downloads/smart-psa-docker-events.service';
-    download.download = 'smart-psa-docker-events.service';
+    download.href = '/downloads/arguswacht-docker-events.service';
+    download.download = 'arguswacht-docker-events.service';
     help.append(node('summary', '', 'Docker ohne zusätzliche Kontorechte einrichten'),
       node('p', '', 'Die IT kann Docker-Ereignisse mit einem eigenen privilegierten Exportdienst nach /var/log/smart-psa/docker.jsonl schreiben. Der Monitor braucht nur Leserechte auf diese Datei. Die Anleitung zur Installation und Logrotation steht in der README.'),
       download);
     if (h.method === 'ssh')
       help.append(node('p', '', 'Fehlt die Exportdatei, versucht die Zentrale die lokale Docker-CLI mit den vorhandenen Rechten. Die Docker-Gruppe gewährt weitreichende Systemrechte.'));
     else
-      help.append(node('p', '', 'Bei lokaler Docker Engine und gewählter Docker-Quelle richtet der Linux-Dienstassistent den Export ein und startet ihn. Fehlende Hilfspakete wie acl und logrotate installiert er über APT oder DNF. Bei einem vorhandenen Export prüfe, ob smart-psa-docker-events.service läuft.'));
+      help.append(node('p', '', 'Bei lokaler Docker Engine und gewählter Docker-Quelle richtet der Linux-Dienstassistent den Export ein und startet ihn. Fehlende Hilfspakete wie acl und logrotate installiert er über APT oder DNF. Bei einem vorhandenen Export prüfe, ob arguswacht-docker-events.service läuft.'));
     body.append(help);
   }
   if (id === 'mqtt' && h.method === 'ssh')
@@ -2383,6 +2385,7 @@ $('ruleForm').onsubmit = async (event) => {
 
 function render() {
   const c = state.config;
+  serverUpdates.sync();
   serverNames.clear();
   for (const h of state.hosts) if (h.display_name) serverNames.set(h.name, h.display_name);
   if (!viewer()) updateClientRequests();
@@ -3281,6 +3284,93 @@ function updatePairing() {
   }
   if (hadFocus) panel.focus({ preventScroll: true });
 }
+
+const serverUpdates = (() => {
+  const panel = $('serverUpdates'), link = $('serverUpdateLink'), badge = $('serverUpdateState');
+  const check = $('serverUpdateCheck'), approve = $('serverUpdateApprove'), error = $('serverUpdateError');
+  let status, loading = false, approving = false, next = 0, lastPage;
+
+  function show(message) {
+    panel.hidden = false;
+    const { current, available, checked, checking, pending, result } = status || {};
+    const time = Date.parse(checked);
+    const problem = message || status?.error;
+    const [label, color] = pending ? ['Update freigegeben', 'partial']
+      : checking ? ['Prüfung läuft …', 'flow']
+      : problem ? ['Stand prüfen', 'partial']
+      : available ? ['Update verfügbar', 'flow']
+      : time > 0 ? ['Aktuell', 'online'] : ['Noch nicht geprüft', ''];
+    if (badge.textContent !== label) badge.textContent = label;
+    badge.className = 'status ' + color;
+    $('serverUpdateVersion').textContent = [
+      current && 'Installiert ' + current,
+      available && (pending ? 'Freigegeben ' : 'Verfügbar ') + available,
+    ].filter(Boolean).join(' · ');
+    $('serverUpdateHint').textContent = pending
+      ? 'Die Zentrale startet für das Update neu. Melde dich anschließend erneut an und prüfe hier die installierte Version.'
+      : [time > 0 && 'Zuletzt geprüft am ' + new Date(time).toLocaleString('de-DE'), result].filter(Boolean).join(' · ');
+    error.textContent = problem || '';
+    error.hidden = !problem;
+    check.disabled = !!(checking || pending);
+    approve.hidden = !available || !!(problem || checking || pending);
+    approve.disabled = false;
+    link.hidden = page === 'network' || approve.hidden;
+  }
+
+  async function sync(change) {
+    if (!state || state.config.demo || !(owner() || state.user?.role === 'admin')) {
+      panel.hidden = link.hidden = true;
+      return;
+    }
+    link.hidden = panel.hidden || page === 'network' || approve.hidden;
+    if (document.hidden || leaving || loading || next === Infinity) return;
+    if (!change && Date.now() < next && !(page === 'network' && lastPage !== page)) return;
+    lastPage = page;
+    loading = check.disabled = approve.disabled = true;
+    approving = change?.operation === 'approve';
+    const options = { headers: { 'X-Monitor': '1' }, mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout?.(20000) };
+    if (change) {
+      options.method = 'POST';
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(change);
+      badge.textContent = approving ? 'Freigabe wird gesendet …' : 'Prüfung wird gestartet …';
+    }
+    try {
+      const response = await apiFetch('/api/server-update', options);
+      if (response.status === 404 || response.status === 403) {
+        panel.hidden = link.hidden = true;
+        next = Infinity;
+        return;
+      }
+      const data = await response.json();
+      if (!response.ok) {
+        show(data.error || 'Der Update-Stand konnte nicht abgerufen werden.');
+        next = Date.now() + 10000;
+        return;
+      }
+      status = data;
+      show();
+      next = Date.now() + (status.checking || status.pending ? 0 : page === 'network' ? 15000 : 60000);
+    } catch {
+      show(approving
+        ? 'Freigabe noch nicht bestätigt. Bitte warte auf den nächsten automatischen Statusabruf.'
+        : 'Update-Stand nicht erreichbar. Die Anzeige kann veraltet sein. Der Abruf wird wiederholt.');
+      next = 0;
+    } finally {
+      loading = approving = false;
+    }
+  }
+  check.onclick = () => sync({ operation: 'check' });
+  approve.onclick = () => {
+    const version = status?.available;
+    if (!version || approve.hidden || approve.disabled || document.body.classList.contains('lost')) return;
+    if (confirm('ArgusWacht ' + version + ' auf der Zentrale installieren?\n\n' +
+        'Beim Neustart sind Überwachung und Alarmversand kurz unterbrochen. Danach musst du dich erneut anmelden.')) {
+      sync({ operation: 'approve', version });
+    }
+  };
+  return { sync, restarting: () => approving || status?.pending };
+})();
 
 const updateStates = {
   unknown: ['Version fehlt', ''],

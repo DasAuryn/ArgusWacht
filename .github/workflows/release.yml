@@ -1,0 +1,80 @@
+# Copyright (c) 2026 Smart PSA GmbH
+# SPDX-License-Identifier: MIT
+
+name: Publish signed server release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Smart-PSA-GmbH/ArgusWacht' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: server-releases
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check release version
+        id: version
+        shell: bash
+        run: |
+          version=$(cat VERSION)
+          [[ "$version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]]
+          [[ ${#version} -le 80 ]]
+          existing=$(git ls-remote --tags origin "refs/tags/$version")
+          if [[ -n "$existing" ]]; then
+            echo "Tag $version exists. Keeping the published assets unchanged."
+            exit 0
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.version.outputs.publish == 'true'
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Verify and package the merged revision
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go mod download
+          go mod verify
+          go vet ./...
+          go test ./...
+          test -z "$(git status --porcelain)"
+          go build -mod=readonly -o "$RUNNER_TEMP/package" ./tools/release
+          "$RUNNER_TEMP/package" -server-assets
+          "bin/releases/$VERSION/arguswacht-server-linux-amd64" version | grep -Fx "ArgusWacht $VERSION (linux/amd64, $GITHUB_SHA)"
+      - name: Sign server binaries
+        if: steps.version.outputs.publish == 'true'
+        env:
+          ARGUSWACHT_SERVER_SIGNING_SEED: ${{ secrets.ARGUSWACHT_SERVER_SIGNING_SEED }}
+        run: '"$RUNNER_TEMP/package" -sign-server'
+      - name: Verify and publish release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cd "bin/releases/$VERSION"
+          sha256sum --check SHA256SUMS
+          flags=()
+          if [[ "$VERSION" == *-rc.* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "ArgusWacht $VERSION" --generate-notes "${flags[@]}" ./*

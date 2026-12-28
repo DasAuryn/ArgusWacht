@@ -12,6 +12,6 @@
     compress
     delaycompress
     postrotate
-        /usr/bin/systemctl try-restart smart-psa-docker-events.service
+        /usr/bin/systemctl try-restart arguswacht-docker-events.service
     endscript
 }

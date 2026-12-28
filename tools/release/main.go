@@ -12,13 +12,18 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
+	"slices"
 	"strings"
+
+	"feuerwache.local/monitor/internal/serverupdate"
+	"feuerwache.local/monitor/internal/updates"
 )
 
 //go:embed START-NATIVE.md
@@ -37,16 +42,14 @@ type manifest struct {
 	Artifacts map[string]string `json:"artifact_sha256"`
 }
 
-var validVersion = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$`)
-
 func version() (string, error) {
 	b, err := os.ReadFile("VERSION")
 	if err != nil {
 		return "", err
 	}
 	v := strings.TrimSpace(string(b))
-	if !validVersion.MatchString(v) || len(v) > 80 {
-		return "", errors.New("VERSION must be vMAJOR.MINOR.PATCH-rc.N")
+	if !updates.ValidVersion(v) {
+		return "", errors.New("VERSION must be vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N")
 	}
 	return v, nil
 }
@@ -73,29 +76,47 @@ func goCommand(target string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-func build(target, revision, dir string, common []file) error {
-	fmt.Println("Building", target)
-	exe, ext := "monitor", ".tar.gz"
+func nativeNames(target string) (string, string) {
 	if strings.HasPrefix(target, "windows-") {
-		exe, ext = "monitor.exe", ".zip"
+		return "monitor.exe", ".zip"
 	}
+	return "monitor", ".tar.gz"
+}
+
+func build(target, revision, dir string, common []file, serverAssets bool) error {
+	fmt.Println("Building", target)
+	exe, _ := nativeNames(target)
 	path := filepath.Join(dir, exe)
 	cmd := goCommand(target, "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
 		"-ldflags=-s -w -X main.revision="+revision, "-o", path, ".")
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s: %w", target, err)
 	}
+	return packageNative(dir, target, common, serverAssets)
+}
+
+func packageNative(dir, target string, common []file, serverAssets bool) error {
+	exe, ext := nativeNames(target)
+	path := filepath.Join(dir, exe)
 	binary, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil {
+	if serverAssets {
+		err = os.Rename(path, filepath.Join(dir, serverName(target)))
+	} else {
+		err = os.Remove(path)
+	}
+	if err != nil {
 		return err
 	}
 	return bundle(dir, target, ext, append(common, file{exe, binary, 0755}, file{"START.md", nativeStart, 0644}))
 }
 
-func prepare(root string, images map[string]string) error {
+func prepare(root string, images map[string]string, serverAssets bool) error {
+	if _, ok := os.LookupEnv(signingSeed); ok {
+		return errors.New("provide the signing seed only for -sign-server")
+	}
 	v, err := version()
 	if err != nil {
 		return err
@@ -160,11 +181,11 @@ func prepare(root string, images map[string]string) error {
 		return err
 	}
 	for _, target := range targets {
-		if err := build(target, rev, dir, common); err != nil {
+		if err := build(target, rev, dir, common, serverAssets); err != nil {
 			return err
 		}
 	}
-	info := manifest{v, rev, runtime.Version(), sums, map[string]string{}}
+	info := manifest{v, rev, runtime.Version(), sums, nil}
 	if err := checksums(dir, info); err != nil {
 		return err
 	}
@@ -175,42 +196,85 @@ func prepare(root string, images map[string]string) error {
 	return nil
 }
 
-func checksums(dir string, info manifest) error {
+func (info *manifest) hashArtifacts(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	var sums strings.Builder
+	info.Artifacts = make(map[string]string)
 	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if !entry.Type().IsRegular() {
+			return errors.New("release directory must contain regular files only")
+		}
+		if entry.Name() == "manifest.json" || entry.Name() == "SHA256SUMS" {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			return err
 		}
-		digest := fmt.Sprintf("%x", sha256.Sum256(data))
-		info.Artifacts[entry.Name()] = digest
-		fmt.Fprintf(&sums, "%s  %s\n", digest, entry.Name())
+		hash := sha256.New()
+		_, err = io.Copy(hash, f)
+		if err = errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+		info.Artifacts[entry.Name()] = fmt.Sprintf("%x", hash.Sum(nil))
 	}
+	return nil
+}
+
+func (info manifest) metadata() ([]byte, []byte, error) {
 	raw, err := json.MarshalIndent(info, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	raw = append(raw, '\n')
+	var sums strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(info.Artifacts)) {
+		fmt.Fprintf(&sums, "%s  %s\n", info.Artifacts[name], name)
+	}
+	fmt.Fprintf(&sums, "%x  manifest.json\n", sha256.Sum256(raw))
+	return raw, []byte(sums.String()), nil
+}
+
+func checksums(dir string, info manifest) error {
+	if err := info.hashArtifacts(dir); err != nil {
+		return err
+	}
+	return info.writeMetadata(dir)
+}
+
+func (info manifest) writeMetadata(dir string) error {
+	raw, sums, err := info.metadata()
 	if err != nil {
 		return err
 	}
-	raw = append(raw, '\n')
-	fmt.Fprintf(&sums, "%x  manifest.json\n", sha256.Sum256(raw))
 	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), raw, 0644); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sums.String()), 0644)
+	return os.WriteFile(filepath.Join(dir, "SHA256SUMS"), sums, 0644)
 }
 
 func main() {
 	root := flag.String("out", "bin/releases", "parent of a new version directory")
 	amd := flag.String("docker-amd64", "", "optional Linux AMD64 Docker image tar")
 	arm := flag.String("docker-arm64", "", "optional Linux ARM64 Docker image tar")
+	assets := flag.Bool("server-assets", false, "also keep native binaries for signing")
+	sign := flag.Bool("sign-server", false, "sign previously built server assets without running build tools")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		log.Fatal("unexpected arguments")
 	}
-	if err := prepare(*root, map[string]string{"amd64": *amd, "arm64": *arm}); err != nil {
+	if *sign {
+		if *assets || *amd != "" || *arm != "" {
+			log.Fatal("-sign-server cannot be combined with build options")
+		}
+		if err := signServer(*root, serverupdate.Verify); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if err := prepare(*root, map[string]string{"amd64": *amd, "arm64": *arm}, *assets); err != nil {
 		log.Fatal(err)
 	}
 }

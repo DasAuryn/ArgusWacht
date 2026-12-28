@@ -28,16 +28,16 @@ var registerMac []byte
 //go:embed examples/register-service.sh
 var registerLinux string
 
-//go:embed examples/smart-psa.service
+//go:embed examples/arguswacht.service
 var systemdTemplate string
 
 //go:embed examples/setup-docker-export.sh
 var setupDocker []byte
 
-//go:embed internal/console/smart-psa-docker-events.service
+//go:embed internal/console/arguswacht-docker-events.service
 var dockerExport []byte
 
-//go:embed examples/smart-psa-docker-logrotate
+//go:embed examples/arguswacht-docker-logrotate
 var dockerRotate []byte
 
 // Web logs require an explicit local selection, even on a managed client.
@@ -54,11 +54,11 @@ func availableSources(platform string) string {
 func serviceDir(platform, role string) string {
 	switch platform {
 	case "linux":
-		return "/opt/smart-psa-" + role
+		return "/opt/arguswacht-" + role
 	case "windows":
-		return filepath.Join(os.Getenv("ProgramFiles"), "SmartPSA-"+role)
+		return filepath.Join(os.Getenv("ProgramFiles"), "ArgusWacht-"+role)
 	case "darwin":
-		return "/Library/SmartPSA"
+		return "/Library/ArgusWacht"
 	}
 	return ""
 }
@@ -77,7 +77,7 @@ func (c installation) serviceFiles(root, platform string) error {
 		if strings.ContainsAny(path, "\\\"%$") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
 			return errors.New("Installationspfad enthält für die systemd-Vorlage ungeeignete Zeichen")
 		}
-		unit := strings.ReplaceAll(systemdTemplate, "/opt/smart-psa/", path+"/")
+		unit := strings.ReplaceAll(systemdTemplate, "/opt/arguswacht/", path+"/")
 		kinds := strings.Split(c.Sources, ",")
 		journal := "no"
 		if c.Role == "client" && slices.Contains(kinds, "native") {
@@ -89,14 +89,14 @@ func (c installation) serviceFiles(root, platform string) error {
 			// The host's udev permissions still restrict access to the stick.
 			unit = strings.Replace(unit, "PrivateDevices=yes", "PrivateDevices=yes\nBindPaths=-/dev/bus/usb\nDeviceAllow=char-usb_device rw", 1)
 		}
-		if err := write("smart-psa.service", []byte(unit)); err != nil {
+		if err := write("arguswacht.service", []byte(unit)); err != nil {
 			return err
 		}
 		if c.Role == "client" && slices.Contains(kinds, "docker") {
 			for name, data := range map[string][]byte{
-				"setup-docker-export.sh":          setupDocker,
-				"smart-psa-docker-events.service": dockerExport,
-				"smart-psa-docker-logrotate":      dockerRotate,
+				"setup-docker-export.sh":           setupDocker,
+				"arguswacht-docker-events.service": dockerExport,
+				"arguswacht-docker-logrotate":      dockerRotate,
 			} {
 				if err := write(name, data); err != nil {
 					return err

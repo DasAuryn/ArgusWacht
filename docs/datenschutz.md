@@ -14,6 +14,10 @@ Dieses Blatt dient den IT-Verantwortlichen und Datenschutzbeauftragten von Feuer
 
 Grundlagen sind insbesondere Art. 5, 6, 12–22, 25, 28, 30, 32 und 35 der [DSGVO im Amtsblatt der EU](https://eur-lex.europa.eu/legal-content/DE/ALL/?VonAbsatz=1&VonArtikel=6&uri=CELEX%3A32016R0679). Die [BfDI erläutert Datenschutz durch Technikgestaltung und Voreinstellungen](https://www.bfdi.bund.de/SharedDocs/Downloads/DE/Broschueren/INFO6.pdf?__blob=publicationFile&v=9#page=15). Die [Datenschutzkonferenz beschreibt die Bewertung von Risiken](https://www.datenschutzkonferenz-online.de/media/kp/dsk_kpnr_18.pdf).
 
+## Automatische Versionsprüfung
+
+Nativ installierte Zentralen mit [Server-Updates](wiki/Updates.md) rufen beim Start und alle sechs Stunden öffentliche Release-Informationen von GitHub ab. Die Prüfung lässt sich auch im Browser anstoßen. Dabei sieht GitHub die öffentliche Quell-IP, den Zeitpunkt und den Programmtyp. Bei neueren Versionen enthält der Abruf der signierten Metadaten auch die Zielversion, das Betriebssystem und die Prozessorarchitektur. Der Abruf überträgt keine überwachten Ereignisse, Konten oder Clientlisten. Das Programm selbst wird erst nach Freigabe heruntergeladen.
+
 ## Daten je Quelle begrenzen
 
 | Quelle | Verarbeitung und Schutzmaßnahme |

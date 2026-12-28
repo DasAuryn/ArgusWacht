@@ -61,6 +61,7 @@ var demoSequences []byte
 const usage = `Aufruf: monitor <Aktion> [Optionen]
   setup      Webassistent für Zentrale oder Client (auch ohne Argumente)
   install    Installation mit optionaler Dienstregistrierung im Terminal
+  update-server  Programm der Linux-Zentrale sichern und ersetzen
   reset-password  Passwort eines Kontos lokal auf der Zentrale zurücksetzen
   version    Version und Zielplattform anzeigen
   container  Docker mit ARGUSWACHT_LAN_IP starten
@@ -98,6 +99,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	switch args[0] {
+	case "_updated-server":
+		return updatedServer(ctx, args[1:], out)
 	case "_updated-client":
 		return updatedClient(ctx, args[1:], out)
 	case "version", "--version":
@@ -109,6 +112,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return containerCommand(ctx, args, out)
 	case "install":
 		return install(args[1:], os.Stdin, out, runtime.GOOS)
+	case "update-server":
+		return updateServer(ctx, args[1:], out)
 	case "reset-password":
 		err := resetPassword(ctx, args[1:], out, readNewPassword)
 		if errors.Is(err, context.Canceled) {
@@ -153,9 +158,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 }
 
 type installedServer struct {
-	bridge bool
-	owner  string
-	ready  func()
+	updater console.ServerUpdater
+	webIP   string
+	bridge  bool
+	owner   string
+	ready   func()
 }
 
 // Keep diagnostic details in the local, access-controlled console. Avoid
@@ -413,7 +420,16 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	}
 	web.TLSConfig = webTLS
 	servers = append(servers, web)
-	// Bind both ports before serving requests or reporting readiness. A local
+	var extra *http.Server
+	var extraHost string
+	if installed != nil && installed.webIP != "" {
+		extra, extraHost, err = installedWebServer(installed.webIP, listen, port, tlsConfig)
+		if err != nil {
+			return err
+		}
+		servers = append(servers, extra)
+	}
+	// Bind all ports before serving requests or reporting readiness. A local
 	// DNS entry for the machine's own name may resolve to a loopback address.
 	var listeners []net.Listener
 	for _, s := range servers {
@@ -422,7 +438,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 			return err
 		}
 		defer ln.Close()
-		if s != web {
+		if !isDemo && s == servers[0] {
 			if !bridge && !ln.Addr().(*net.TCPAddr).IP.IsGlobalUnicast() {
 				collectorAddress = ""
 			}
@@ -480,18 +496,19 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 			learning.Mobile = mobile
 		}
 		servers[0].Handler, contact = link.HandlerWithHost(ctx, cfg, m.Process, log, status, outages.Contact, m.SourceStatus)
-		mux := http.NewServeMux()
-		if learning.Spectrum != nil {
-			mux.HandleFunc("POST /v1/{platform}/spectrum", link.SpectrumHandler(cfg, learning.Spectrum))
-		}
 		if collectorAddress != "" && learning.Users != nil {
 			learning.Updates = updates.Open(state, cfg)
-			mux.Handle("/v1/updates/", learning.Updates)
+			if installed != nil {
+				learning.ServerUpdates = installed.updater
+			}
 		}
-		mux.Handle("/", servers[0].Handler)
-		servers[0].Handler = mux
+		servers[0].Handler = collectorRoutes(servers[0].Handler, cfg, learning.Spectrum, learning.Updates)
 	}
 	web.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, "", log, learning, collectorAddress, lanHost)
+	if extra != nil {
+		extra.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, "", log, learning, collectorAddress, extraHost)
+		log.Info("Webverwaltung im LAN", "url", "https://"+extraHost, "bind", extra.Addr)
+	}
 	done := make(chan error, len(servers))
 	for i, s := range servers {
 		ln := listeners[i]
@@ -647,6 +664,25 @@ func lanTLS(host string, ingress *tls.Config) (*tls.Config, error) {
 		return nil, errors.New("die Web-IP ist nicht im Serverzertifikat enthalten")
 	}
 	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: ingress.Certificates}, nil
+}
+
+// Reserve the update namespace before matching platform-dependent paths.
+// On a single ServeMux /v1/updates/ and POST /v1/{platform}/spectrum
+// overlap without either taking precedence, so registration would panic.
+func collectorRoutes(base http.Handler, cfg *control.Control, radio *spectrum.Monitor, hub *updates.Hub) http.Handler {
+	if radio != nil {
+		platform := http.NewServeMux()
+		platform.HandleFunc("POST /v1/{platform}/spectrum", link.SpectrumHandler(cfg, radio))
+		platform.Handle("/", base)
+		base = platform
+	}
+	if hub == nil {
+		return base
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/v1/updates/", hub)
+	mux.Handle("/", base)
+	return mux
 }
 
 func newServer(addr string, handler http.Handler) *http.Server {

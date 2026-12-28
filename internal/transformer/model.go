@@ -24,7 +24,7 @@ type Model struct {
 	threshold   float64
 }
 
-func (*Model) Name() string     { return "Smart PSA Event Transformer" }
+func (*Model) Name() string     { return "ArgusWacht Event Transformer" }
 func (*Model) ContextSize() int { return Window }
 
 // Alternative gives the conditional probability of an event label, not

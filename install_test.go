@@ -77,7 +77,66 @@ func TestInstallationOwner(t *testing.T) {
 	if err != nil || len(password) < 16 || strings.Contains(out.String(), password) || !strings.Contains(out.String(), name) {
 		t.Fatal("missing owner instructions or password exposed", err)
 	}
+	if strings.Contains(out.String(), "läuft als Dienst") || strings.Contains(out.String(), "ssh -N") || !strings.Contains(out.String(), "./monitor start") {
+		t.Fatal("manual installation requires a foreground start")
+	}
+	if exists(filepath.Join(root, "private", "web-ip.txt")) {
+		t.Fatal("additional listener configured by default")
+	}
 	checkInstalledOwner(t, root, name, password)
+}
+
+func TestInstallationOptionalLinuxWebIP(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "server")
+	exe := filepath.Join(dir, "monitor")
+	if err := os.WriteFile(exe, []byte("test program"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := installation{Role: "server", Server: "zentrale:9443", Web: 8787, Owner: "Leitung"}
+	const ip = "192.168.10.8"
+	if _, err := c.write(root, exe, "linux", ip, nil); err != nil {
+		t.Fatal(err)
+	}
+	data, err := privateFile(filepath.Join(root, "private", "web-ip.txt"), 128)
+	if err != nil || string(data) != ip+"\n" {
+		t.Fatal("incorrect private HTTPS setting", err)
+	}
+	if config, err := loadInstallation(root, "linux"); err != nil || config != c {
+		t.Fatal("unexpected change to installation.json", err)
+	}
+	cfg, err := identity.Server(filepath.Join(root, "private", "server"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	c.printLinuxServerAccess(root, webFingerprint(cfg), &out)
+	if !strings.Contains(out.String(), "https://zentrale:8787/") || !strings.Contains(out.String(), "http://127.0.0.1:8787/") || !strings.Contains(out.String(), webFingerprint(cfg)) {
+		t.Fatal("missing certificate fingerprint or incorrect local or LAN URL")
+	}
+}
+
+func TestLinuxServerAccessInstructions(t *testing.T) {
+	c := installation{Role: "server", Server: "zentrale:9443", Web: 8877, Owner: "Leitung"}
+	var out bytes.Buffer
+	c.printLinuxServerAccess("/opt/Wache 1's Zentrale", "", &out)
+	for _, want := range []string{
+		"Die Zentrale läuft als Dienst",
+		"Ein manueller Start ist nicht nötig",
+		"/opt/Wache 1's Zentrale/monitor",
+		"http://127.0.0.1:8877/",
+		"Leitung (Owner)",
+		`sudo cat '/opt/Wache 1'\''s Zentrale/private/admin-password.txt'`,
+		"ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18787:127.0.0.1:8877 benutzer@server",
+		"http://127.0.0.1:18787/",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "./monitor") || strings.Contains(out.String(), "9443") || strings.Contains(out.String(), "Verwaltung im LAN") {
+		t.Fatal("unexpected manual start or client port in web instructions")
+	}
 }
 
 func TestInstallationWizard(t *testing.T) {
@@ -154,7 +213,7 @@ func TestInstallationWizard(t *testing.T) {
 					t.Fatalf("unexpected client file %s", name)
 				}
 			}
-			binary, service := "monitor", "smart-psa.service"
+			binary, service := "monitor", "arguswacht.service"
 			if platform == "windows" {
 				binary, service = "monitor.exe", "register-service.ps1"
 			}
@@ -178,6 +237,8 @@ func TestInstallationValidation(t *testing.T) {
 		{"-role", "server", "-server", "fw", "-web", "9443"},
 		{"-role", "server", "-server", "fw", "-web", "0"},
 		{"-role", "server", "-server", "fw", "-account", "root"},
+		{"-role", "server", "-server", "fw", "-account", "none", "-web-ip", "10.0.0.8"},
+		{"-role", "client", "-server", "fw", "-request", "-web-ip", "10.0.0.8"},
 		{"-role", "server", "-server", "fw", "-sources", "native"},
 		{"-role", "server", "-server", "fw", "-zip", "test.zip"},
 		{"-role", "client", "-server", "fw", "-zip", "missing.zip"},
@@ -257,15 +318,15 @@ func TestInstallationServiceSources(t *testing.T) {
 		if err := c.serviceFiles(dir, "linux"); err != nil {
 			t.Fatal(err)
 		}
-		unit, err := os.ReadFile(filepath.Join(dir, "smart-psa.service"))
-		if err != nil || bytes.Contains(unit, []byte("/opt/smart-psa/")) || bytes.Contains(unit, []byte("SupplementaryGroups=systemd-journal")) != tc.journal {
+		unit, err := os.ReadFile(filepath.Join(dir, "arguswacht.service"))
+		if err != nil || !bytes.Contains(unit, []byte(filepath.ToSlash(dir)+"/monitor")) || bytes.Contains(unit, []byte("SupplementaryGroups=systemd-journal")) != tc.journal {
 			t.Fatalf("unexpected unit %s: %v", unit, err)
 		}
 		script, err := os.ReadFile(filepath.Join(dir, "register-service.sh"))
 		if err != nil || !bytes.Contains(script, []byte("role='"+tc.role+"'")) || bytes.Contains(script, []byte("@LOGFILES@")) || bytes.Contains(script, []byte("logs='/var/log/smart-psa/docker.jsonl")) != tc.docker {
 			t.Errorf("incorrect service script for %v", tc)
 		}
-		for _, file := range []string{"setup-docker-export.sh", "smart-psa-docker-events.service", "smart-psa-docker-logrotate"} {
+		for _, file := range []string{"setup-docker-export.sh", "arguswacht-docker-events.service", "arguswacht-docker-logrotate"} {
 			_, err := os.Stat(filepath.Join(dir, file))
 			if (err == nil) != tc.docker {
 				t.Errorf("%s unexpected for %v", file, tc)
@@ -282,7 +343,7 @@ func TestMeshstickServiceOptIn(t *testing.T) {
 			if err := c.serviceFiles(dir, "linux"); err != nil {
 				t.Fatal(err)
 			}
-			unit, err := os.ReadFile(filepath.Join(dir, "smart-psa.service"))
+			unit, err := os.ReadFile(filepath.Join(dir, "arguswacht.service"))
 			if err != nil || !bytes.Contains(unit, []byte("PrivateDevices=yes\n")) ||
 				bytes.Contains(unit, []byte("BindPaths=-/dev/bus/usb\n")) != on ||
 				bytes.Contains(unit, []byte("DeviceAllow=char-usb_device rw\n")) != on {

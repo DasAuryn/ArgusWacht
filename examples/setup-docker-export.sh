@@ -27,9 +27,9 @@ case "$account" in ''|[!a-z_]*|*[!a-z0-9_.-]*) fail 'Ungültiges Dienstkonto.' ;
 
 logs=/var/log/smart-psa
 file=$logs/docker.jsonl
-unit=smart-psa-docker-events.service
+unit=arguswacht-docker-events.service
 target=/etc/systemd/system/$unit
-rotation=/etc/logrotate.d/smart-psa-docker
+rotation=/etc/logrotate.d/arguswacht-docker
 for dir in / /usr /usr/bin; do directory "$dir"; done
 absent /usr/bin/docker && skip 'Docker-CLI fehlt unter /usr/bin/docker. Kein Export eingerichtet.'
 for dir in /var /var/log; do directory "$dir"; done
@@ -68,16 +68,20 @@ as_reader -x /var/log || fail 'Das Dienstkonto muss /var/log betreten können.'
 if as_reader -w "$socket"; then fail 'Das gewählte Konto kann bereits auf Docker zugreifen. Ein separates Lesekonto verwenden.'; fi
 
 directory .
-for src in "./$unit" ./smart-psa-docker-logrotate; do
+for src in "./$unit" ./arguswacht-docker-logrotate; do
     trusted "$src"
     [ -f "$src" ] && [ -s "$src" ] && [ "$(stat -c %h "$src")" = 1 ] || fail "Vorlage prüfen ($src)."
 done
 for dir in /etc /etc/systemd /etc/systemd/system /etc/logrotate.d; do directory "$dir"; done
-for path in "$target" "$target.d" "$rotation" "$rotation-logrotate" "$file".*; do
+for path in "$target" "$target.d" "$rotation" "$rotation-logrotate" "$file".* \
+    /etc/systemd/system/smart-psa-docker-events.service /etc/systemd/system/smart-psa-docker-events.service.d \
+    /etc/logrotate.d/smart-psa-docker /etc/logrotate.d/smart-psa-docker-logrotate; do
     absent "$path" || fail "Bestehende Datei oder Konfiguration prüfen ($path)."
 done
-state=$(/usr/bin/systemctl --system show --property=LoadState --value "$unit" 2>/dev/null || true)
-[ "$state" = not-found ] || fail "Dienst bereits vorhanden oder systemd nicht erreichbar ($unit)."
+for service in "$unit" smart-psa-docker-events.service; do
+    state=$(/usr/bin/systemctl --system show --property=LoadState --value "$service" 2>/dev/null || true)
+    [ "$state" = not-found ] || fail "Dienst bereits vorhanden oder systemd nicht erreichbar ($service)."
+done
 
 # Restrict the newly created directory to traversal by this reader. Never
 # add an inheritable ACL that would disclose other application logs.
@@ -111,8 +115,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 logtmp=$(mktemp "$logs/.docker.XXXXXXXX")
-unittmp=$(mktemp /etc/systemd/system/.smart-psa.XXXXXXXX)
-rottmp=$(mktemp /etc/logrotate.d/.smart-psa.XXXXXXXX.tmp)
+unittmp=$(mktemp /etc/systemd/system/.arguswacht.XXXXXXXX)
+rottmp=$(mktemp /etc/logrotate.d/.arguswacht.XXXXXXXX.tmp)
 chown root:root "$logtmp" "$unittmp" "$rottmp"
 setfacl -b "$unittmp" "$rottmp"
 acl="u::rw-,u:$uid:r--,g::---,m::r--,o::---"
@@ -134,7 +138,7 @@ awk -v file="$file" -v acl="$acl" '
     }
     { print }
     END { if (create != 1 || post != 1) exit 1 }
-' ./smart-psa-docker-logrotate >"$rottmp" || fail 'Vorlage für die Protokollrotation prüfen.'
+' ./arguswacht-docker-logrotate >"$rottmp" || fail 'Vorlage für die Protokollrotation prüfen.'
 chmod 0644 "$unittmp" "$rottmp"
 ln -T "$unittmp" "$target"
 ln -T "$rottmp" "$rotation"

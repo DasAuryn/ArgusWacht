@@ -3,7 +3,7 @@
 
 # Eigener Ereignis-Transformer
 
-Der Smart PSA Event Transformer ist ein kleines, selbst trainiertes neuronales Modell für Ereignisfolgen. Er schätzt ohne Prompts die Wahrscheinlichkeit der nächsten Aktion. Sein Wortschatz besteht aus Ereignistypen. Er erzeugt keine freien Texte und bewertet keine Quellcodes. Der Go-Code für Training, Rückwärtsrechnung und Inferenz steht unter [internal/transformer](../../internal/transformer).
+Der ArgusWacht Event Transformer ist ein kleines, selbst trainiertes neuronales Modell für Ereignisfolgen. Er schätzt ohne Prompts die Wahrscheinlichkeit der nächsten Aktion. Sein Wortschatz besteht aus Ereignistypen. Er erzeugt keine freien Texte und bewertet keine Quellcodes. Der Go-Code für Training, Rückwärtsrechnung und Inferenz steht unter [internal/transformer](../../internal/transformer).
 
 ## KI im eigenen Netz
 
@@ -140,7 +140,7 @@ Ein Modellwert unter 10 % ist ein Prüfhinweis. Der Wert beschreibt die geschät
 
 | Modell | Auffällige Folgen erkannt | Normale Folgen fälschlich markiert |
 | --- | ---: | ---: |
-| Smart PSA Event Transformer | 18 von 20 | 2 von 20 |
+| ArgusWacht Event Transformer | 18 von 20 | 2 von 20 |
 | Häufigkeitsmodell mit drei Vorgängern | 20 von 20 | 0 von 20 |
 | Hybridentscheidung | 18 von 20 | 0 von 20 |
 
