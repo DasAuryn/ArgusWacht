@@ -14,6 +14,7 @@
 !docs/licenses/purego.txt
 !internal/gpu/kernel/event_forward.cl
 !internal/serverupdate/server.pub
+!internal/updates/client.pub
 !*.go
 !internal/**/*.go
 **/*_test.go

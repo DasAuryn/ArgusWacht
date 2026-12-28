@@ -92,7 +92,11 @@ func (c installation) serviceFiles(root, platform string) error {
 		if err := write("arguswacht.service", []byte(unit)); err != nil {
 			return err
 		}
-		if c.Role == "client" && slices.Contains(kinds, "docker") {
+		docker := "no"
+		if c.Role == "client" {
+			if slices.Contains(kinds, "docker") {
+				docker = "yes"
+			}
 			for name, data := range map[string][]byte{
 				"setup-docker-export.sh":           setupDocker,
 				"arguswacht-docker-events.service": dockerExport,
@@ -113,7 +117,7 @@ func (c installation) serviceFiles(root, platform string) error {
 				paths = append(paths, path)
 			}
 		}
-		script := strings.NewReplacer("@ROLE@", c.Role, "@JOURNAL@", journal, "@LOGFILES@", strings.Join(paths, " ")).Replace(registerLinux)
+		script := strings.NewReplacer("@ROLE@", c.Role, "@JOURNAL@", journal, "@DOCKER@", docker, "@LOGFILES@", strings.Join(paths, " ")).Replace(registerLinux)
 		return write("register-service.sh", []byte(script))
 	}
 	return nil

@@ -524,21 +524,71 @@ const webTransfer = (h) => h.method === 'ssh'
   : 'Der Client wertet die Dateien vor Ort aus. Bei auffälligen Anfragen meldet er auch die Quell-IP an die Zentrale.';
 const webPrivacy = 'Die Zentrale gleicht die Quell-IP bis zu zehn Minuten im Arbeitsspeicher ab. Webereignisse werden ohne IP-Adressen, Benutzernamen und URLs archiviert.';
 const sourceEnabled = (h, id) => h.services.includes(id) && checked(h.name, id);
+const managedDocker = (h) => h.managed && h.enrolled && h.platform === 'linux' && h.method === 'collector' &&
+  !state.config.demo && !viewer();
+const dockerReports = {
+  needs_permission: 'Die lokale Erlaubnis fehlt.',
+  ready: 'Der Client meldet den Docker-Sammler als bereit.',
+  missing_engine: 'Docker Engine fehlt oder ist nicht erreichbar. Installation und Dienst auf dem Client prüfen.',
+  starting: 'Der Client startet den Docker-Export.',
+  error: 'Der Client meldet einen Fehler. Exportdienst und Leserechte für das Protokoll prüfen.',
+  waiting: 'Der Client wartet auf die Aktivierung des Docker-Sammlers.',
+};
+
+function dockerGuide() {
+  const box = node('div', 'dockerGuide');
+  const report = node('div');
+  report.setAttribute('role', 'status');
+  const permission = node('div', 'dockerPermission');
+  permission.hidden = true;
+  permission.append(
+    'Führe diesen Befehl einmal im aktuellen ArgusWacht-Projektordner des Linux-Clients aus.',
+    node('code', '', './install.sh --enable-docker'),
+    'Danach startet der Export bei eingeschalteter Quelle automatisch. Das Dienstkonto braucht keine Mitgliedschaft in der Docker-Gruppe.',
+  );
+  box.append(
+    node('div', 'minor', 'Beim Einschalten fordert die Zentrale den integrierten Docker-Sammler automatisch an. Der Linux-Client startet den vorbereiteten Exportdienst und liest dessen Protokoll.'),
+    report, permission,
+  );
+  return box;
+}
+
+function showDockerReport(box, h) {
+  const client = clientReports.get(h.name);
+  const value = client?.docker;
+  const report = box.querySelector('[role="status"]');
+  const permission = value === 'needs_permission';
+  box.querySelector('.dockerPermission').hidden = !permission;
+  const message = Object.hasOwn(dockerReports, value) ? dockerReports[value]
+    : client?.version ? 'Keine Docker-Rückmeldung. Ältere Clients zuerst unter „Server → Client-Updates“ aktualisieren.'
+    : 'Noch keine Docker-Rückmeldung. Den Versionsstand unter „Server → Client-Updates“ prüfen.';
+  if (report.textContent !== message) report.textContent = message;
+  report.className = ['error', 'missing_engine', 'needs_permission'].includes(value) ? 'danger' : 'minor';
+}
+
 function sourceState(h, id) {
   const enabled = sourceEnabled(h, id);
   const native = systemServices.includes(id);
   const input = native ? 'native' : h.applications?.includes(id) ? 'json' : id;
-  const optional = webSources.includes(id) && !Object.values(h.detected_sources || {}).includes(id);
+  const optional = (webSources.includes(id) || (id === 'docker' && managedDocker(h))) &&
+    !Object.values(h.detected_sources || {}).includes(id);
   const off = h.services.includes(id) ? 'Aus' : optional ? 'Optional · aus' : 'Erkannt · aus';
   if (state.config.demo) return ['demo', enabled ? 'Beispiel' : off];
   if (h.method === 'collector') {
     if (!enabled) return ['disabled', off];
+    if (id === 'docker' && managedDocker(h)) {
+      const report = clientReports.get(h.name)?.docker;
+      if (report === 'needs_permission') return ['partial', 'Freigabe erforderlich'];
+      if (report === 'error' || report === 'missing_engine') return ['error', 'Sammler nicht bereit'];
+      if (report === 'waiting' || report === 'starting') return ['waiting', 'Aktivierung ausstehend'];
+    }
     const info = state.inventory?.hosts?.[h.name]?.sources?.[input];
     const code = info?.status === 'disabled' ? 'waiting' : info?.status || 'waiting';
     const note = code === 'error'
       ? 'Quelle nicht lesbar. Dateipfad, Protokollformat und Leserechte am Server prüfen.'
       : info?.last_seen
       ? 'Letzter Kontakt · ' + new Date(info.last_seen).toLocaleString('de-DE')
+      : id === 'docker' && managedDocker(h) ? ''
       : 'Der lokale Sammler für ' + service(input) + ' muss auf dem Server laufen.';
     return [code, 'Sammler ' + (statuses[code] || statuses.unknown).toLowerCase(), note];
   }
@@ -580,7 +630,9 @@ async function sourceAction(h, source, operation, button) {
   const enable = operation === 'enable_source';
   if (enable) button.checked = false;
   if (busy || (enable && !confirmSource(h, source))) return;
-  const message = !enable ? 'Prüfung angefordert' : h.method === 'ssh'
+  const message = !enable ? 'Prüfung angefordert' : source === 'docker' && managedDocker(h)
+    ? 'Quelle angefordert. Rückmeldung des Clients beachten.'
+    : h.method === 'ssh'
     ? 'Eingeschaltet. Die Zentrale prüft die Leserechte.'
     : 'Eingeschaltet. Der Sammler muss diese Quelle lokal erlauben.';
   await updateSource(h, { operation, source }, button, service(source) + ' · ' + message);
@@ -773,7 +825,9 @@ function sourceRow(h, id, names) {
     body.append(node('div', 'minor', 'Container-Ereignisse wie Start, Stopp und docker exec'));
   if (id === 'docker' && h.platform === 'windows')
     body.append(node('div', 'minor', 'Der Docker-Export muss fortlaufend nach C:\\ProgramData\\SmartPSA\\docker.jsonl schreiben.'));
-  if (id === 'docker' && h.platform === 'linux' && !viewer()) {
+  if (id === 'docker' && managedDocker(h)) {
+    body.append(dockerGuide());
+  } else if (id === 'docker' && h.platform === 'linux' && !viewer()) {
     const help = node('details', 'sourceHelp');
     const download = node('a', 'textAction', 'systemd-Vorlage herunterladen');
     download.href = '/downloads/arguswacht-docker-events.service';
@@ -792,7 +846,7 @@ function sourceRow(h, id, names) {
   if (id === 'kubernetes' || id === 'keycloak')
     body.append(node('div', 'minor', 'Ein laufender Ereignisexport ist erforderlich.'));
   if (!configured && !h.managed) body.append(node('div', 'minor', 'In policy.json einrichten.'));
-  if (!configured && h.managed && h.method === 'collector')
+  if (!configured && h.managed && h.method === 'collector' && !(id === 'docker' && managedDocker(h)))
     body.append(node('div', 'minor', 'Diese Quelle auch im lokalen Sammler zulassen.'));
   body.append(node('div', 'sourceMessage'));
   row.append(body);
@@ -854,6 +908,7 @@ function updateServicePanel(panel, h, outages) {
   if (serviceSnapshots.get(panel) !== signature) {
     serviceSnapshots.set(panel, signature);
     const groups = new Map(h.services.map((id) => [id, []]));
+    if (managedDocker(h) && !groups.has('docker')) groups.set('docker', []);
     for (const id of webSources) {
       if (!groups.has(id) && (h.managed || data?.docker?.includes(id))) groups.set(id, []);
     }
@@ -885,16 +940,17 @@ function updateServicePanel(panel, h, outages) {
     const message = row.querySelector('.sourceMessage');
     if (message.textContent !== (detail || '')) message.textContent = detail || '';
     if (viewer()) continue;
+    if (id === 'docker' && managedDocker(h)) showDockerReport(row.querySelector('.dockerGuide'), h);
     const probe = row.querySelector('button');
     const checking = ssh && h.source_status?.[id]?.state === 'checking';
-    const manualWeb = webSources.includes(id);
+    const manual = webSources.includes(id) || (id === 'docker' && managedDocker(h));
     if (probe) {
-      probe.disabled = !enabled || h.connection?.state !== 'online' || checking || (!configured && !manualWeb && data?.state !== 'ok');
+      probe.disabled = !enabled || h.connection?.state !== 'online' || checking || (!configured && !manual && data?.state !== 'ok');
       if (configured) row.querySelector('.switch').disabled = !active(h.name) || !!sshSetup(h) || checking;
     }
     if (!configured) {
       const sw = row.querySelector('.switch');
-      sw.disabled = !h.managed || !active(h.name) || demo || (!manualWeb && (!enabled || data?.state !== 'ok')) ||
+      sw.disabled = !h.managed || !active(h.name) || demo || (!manual && (!enabled || data?.state !== 'ok')) ||
         (ssh && (checking || h.connection?.state !== 'online'));
     }
   }
@@ -958,6 +1014,7 @@ function updateServerStatus(container) {
   });
 }
 function servers() {
+  if (state.hosts.some((h) => opened.has(h.name) && managedDocker(h))) loadClientUpdates();
   const container = $('servers');
   const signature = serverSignature(Array.from(opened));
   if (lastHosts === signature) return updateServerStatus(container);
@@ -3386,7 +3443,25 @@ const updateStates = {
   rollback: ['Zurückgesetzt', 'partial', 'Der Client hat die vorherige Version wiederhergestellt. Für den nächsten Versuch einen neueren Build bereitstellen.'],
   unavailable: ['Kein passendes Paket', ''],
 };
-let updateRequest, updateRevision, nextUpdateCheck = 0;
+const packageStates = {
+  waiting: ['Abruf ausstehend', ''],
+  loading: ['Paket wird geladen', 'flow'],
+  failed: ['Paket nicht verfügbar', 'error', 'Abruf oder Prüfung fehlgeschlagen. Mit „Stand prüfen“ erneut versuchen.'],
+  local_missing: ['Lokales Paket fehlt', 'partial', 'Im lokalen Paketverzeichnis fehlt ein gültiges Paket für diese Plattform.'],
+};
+const catalogHints = {
+  official: 'Die Zentrale lädt automatisch die signierten Client-Pakete für ihre eigene Version und prüft sie. Du gibst jedes Update pro Client frei.',
+  local: 'Lokale Paketquelle · Die Zentrale verwendet ausschließlich die vor Ort bereitgestellten, signierten Pakete. Du gibst jedes Update pro Client frei.',
+  invalid: 'Paketquelle ungültig. Version der Zentrale und Signaturschlüssel prüfen. Der automatische Abruf ist gesperrt.',
+};
+let updateRequest, updateRevision, updateCatalog, nextUpdateCheck = 0;
+let clientReports = new Map();
+
+function setClientReports(clients) {
+  clientReports = new Map(clients.map((client) => [client.name, client]));
+  if (page === 'overview') updateServerStatus($('servers'));
+  if (page === 'network') updateServerStatus($('accessList'));
+}
 
 function updateVersion(version, build) {
   if (!version) return '–';
@@ -3394,16 +3469,19 @@ function updateVersion(version, build) {
 }
 
 function showClientUpdates(data) {
-  const reported = new Map((data.clients || []).map((client) => [client.name, client]));
+  updateCatalog = Object.hasOwn(catalogHints, data.catalog) ? data.catalog : 'invalid';
+  setClientReports(data.clients || []);
   const hosts = state.hosts.filter((h) => h.managed && h.method === 'collector');
   const list = $('updateClients');
   const focus = list.querySelector('button:focus')?.dataset.action;
   const rows = [];
   let available = 0, pending = 0, problems = 0;
   for (const host of hosts) {
-    const name = host.name, client = reported.get(name) || {};
+    const name = host.name, client = clientReports.get(name) || {};
     const status = Object.hasOwn(updateStates, client.status) ? client.status : 'unknown';
-    const [label, color, hint] = updateStates[status];
+    const verified = updateCatalog !== 'invalid' && client.package_status === 'verified';
+    const [label, color, hint] = status === 'unavailable' && updateCatalog !== 'invalid' &&
+      Object.hasOwn(packageStates, client.package_status) ? packageStates[client.package_status] : updateStates[status];
     const row = node('li');
     const machine = node('div');
     const platform = host.platform === 'linux' ? 'Linux' : 'Windows';
@@ -3416,13 +3494,13 @@ function showClientUpdates(data) {
     const seen = Date.parse(client.last_seen);
     versions.append(
       node('span', '', 'Installiert · ' + updateVersion(client.version, client.build)),
-      node('span', '', 'Verfügbar · ' + target),
+      node('span', '', 'Geprüftes Paket · ' + (verified ? target : '–')),
       node('span', 'minor', 'Letzter Kontakt · ' + (seen > 0 ? new Date(seen).toLocaleString('de-DE') : '–')),
     );
     const actions = node('div');
     actions.append(node('span', 'status ' + color, label));
     const cancel = status === 'pending';
-    const approve = data.ready && status === 'available' && client.available && build > (client.build || 0);
+    const approve = verified && data.ready && status === 'available' && client.available && build > (client.build || 0);
     if (host.enrolled && Number.isSafeInteger(build) && build > 0 && (cancel || approve)) {
       const operation = cancel ? 'cancel' : 'approve';
       const title = cancel ? 'Freigabe zurückziehen' : 'Update freigeben';
@@ -3438,8 +3516,8 @@ function showClientUpdates(data) {
       actions.append(button);
       if (approve) available++;
     }
-    if (cancel || status === 'installing') pending++;
-    if (status === 'failed' || status === 'rollback') problems++;
+    if (cancel || status === 'installing' || client.package_status === 'loading') pending++;
+    if (status === 'failed' || status === 'rollback' || ['failed', 'local_missing'].includes(client.package_status)) problems++;
     row.append(machine, versions, actions);
     if (!host.enrolled) row.append(node('p', 'minor', 'Den Client zuerst unter „Einrichten“ koppeln.'));
     else if (status === 'unknown') {
@@ -3450,22 +3528,24 @@ function showClientUpdates(data) {
     } else if (hint) row.append(node('p', 'minor', hint));
     rows.push(row);
   }
-  $('updateCount').textContent = [
+  const count = [
     hosts.length + (hosts.length === 1 ? ' Client' : ' Clients'),
     available + ' verfügbar', pending && pending + ' in Bearbeitung', problems && problems + ' zu prüfen',
   ].filter(Boolean).join(' · ');
-  $('updateHint').textContent = (data.ready ? 'Du gibst jedes Update pro Client frei. ' : 'Noch kein signiertes Paket verfügbar. ') +
-    'Signierte Pakete unter state/updates ablegen und die Zentrale anschließend neu starten.';
+  if ($('updateCount').textContent !== count) $('updateCount').textContent = count;
+  $('updateHint').textContent = catalogHints[updateCatalog];
+  $('updateHint').classList.toggle('danger', updateCatalog === 'invalid');
   list.replaceChildren(...rows);
   if (focus) list.querySelector('[data-action="' + CSS.escape(focus) + '"]')?.focus({ preventScroll: true });
   $('updateError').hidden = true;
 }
 
 async function loadClientUpdates(change) {
-  if (page !== 'network' || !state || viewer() || document.hidden) return;
+  if (!state || viewer() || document.hidden || (page !== 'network' && (change || page !== 'overview'))) return;
   const panel = $('clientUpdates'), list = $('updateClients');
   if (state.config.demo || !state.hosts.some((h) => h.managed && h.method === 'collector')) {
     panel.hidden = true;
+    clientReports.clear();
     return;
   }
   if (list.hasAttribute('aria-busy')) return;
@@ -3474,6 +3554,7 @@ async function loadClientUpdates(change) {
   updateRequest?.abort();
   const controller = new AbortController();
   updateRequest = controller;
+  if (updateRevision !== state.config.revision) clientReports.clear();
   updateRevision = state.config.revision;
   const options = { headers: { 'X-Monitor': '1' }, cache: 'no-store', mode: 'same-origin', redirect: 'error', signal: controller.signal };
   $('refreshUpdates').disabled = true;
@@ -3489,6 +3570,7 @@ async function loadClientUpdates(change) {
     if (controller.signal.aborted) return;
     if (!change && response.status === 404) {
       panel.hidden = true;
+      setClientReports([]);
       nextUpdateCheck = Infinity;
       return;
     }
@@ -3497,13 +3579,19 @@ async function loadClientUpdates(change) {
     if (!response.ok) throw Error(data.error || 'Aktuellen Stand prüfen.');
     showClientUpdates(data);
     panel.hidden = false;
-    nextUpdateCheck = Date.now() + (panel.open ? 10000 : 30000);
-    if (change) toast(change.operation === 'approve' ? 'Update freigegeben.' : 'Freigabe zurückgezogen.');
+    const loading = data.clients?.some((client) => client.package_status === 'loading' ||
+      (client.package_status === 'waiting' && client.version) || client.docker === 'starting');
+    nextUpdateCheck = Date.now() + (loading ? 3000 : panel.open || page === 'overview' || accessOpen ? 10000 : 30000);
+    if (change) toast(change.operation === 'refresh' ? 'Paketprüfung angefordert.'
+      : change.operation === 'approve' ? 'Update freigegeben.' : 'Freigabe zurückgezogen.');
   } catch (error) {
     if (controller.signal.aborted) return;
+    setClientReports([]);
     panel.hidden = false;
     $('updateCount').textContent = 'Stand unbekannt';
-    $('updateError').textContent = change
+    $('updateError').textContent = change?.operation === 'refresh'
+      ? 'Paketprüfung nicht bestätigt. ' + error.message
+      : change
       ? 'Änderung nicht bestätigt. ' + error.message
       : 'Der Update-Stand konnte nicht abgerufen werden. Die Anzeige kann veraltet sein.';
     $('updateError').hidden = false;
@@ -3519,10 +3607,13 @@ async function loadClientUpdates(change) {
 }
 $('refreshUpdates').onclick = () => {
   nextUpdateCheck = 0;
-  loadClientUpdates();
+  const refresh = updateCatalog === 'official' && (owner() || state.user?.role === 'admin');
+  loadClientUpdates(refresh ? { operation: 'refresh' } : undefined);
 };
 $('clientUpdates').ontoggle = () => {
-  if ($('clientUpdates').open) $('refreshUpdates').click();
+  if (!$('clientUpdates').open) return;
+  nextUpdateCheck = 0;
+  loadClientUpdates();
 };
 
 function accessList() {
@@ -3707,7 +3798,8 @@ function accessList() {
         node('p', '', (h.platform === 'linux'
           ? 'Bei Installation als Systemdienst startet der Assistent den Client automatisch. '
           : 'Den Dienst wie im Assistenten angegeben starten. ') +
-          'Dann hier die Überwachung einschalten und die Quellen prüfen. Für Docker muss der Ereignisexport laufen.'),
+          'Dann hier die Überwachung einschalten und die Quellen prüfen.' +
+          (h.platform === 'linux' ? ' Docker kannst du über den Quellenschalter anfordern.' : ' Für Docker muss der Ereignisexport laufen.')),
       );
     }
     info.append(

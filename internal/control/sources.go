@@ -191,7 +191,9 @@ func (c *Control) changeSource(change ServerChange, s managed) error {
 	}
 	// Containerized web servers may only expose the two fixed log files.
 	// Explicitly choosing one of these readers does not require a system unit.
-	if !found && !event.IsWeb(kind) && !(change.Operation == "probe_source" && slices.Contains(s.Inputs(), kind)) {
+	// Paired Linux clients enforce local Docker access independently.
+	docker := kind == "docker" && s.Platform == "linux" && s.Method == "collector" && len(s.Certificate) > 0
+	if !found && !docker && !event.IsWeb(kind) && !(change.Operation == "probe_source" && slices.Contains(s.Inputs(), kind)) {
 		return errors.New("Der Dienst fehlt in der aktuellen Diensteliste. Abfrage abwarten.")
 	}
 	if change.Operation == "probe_source" {

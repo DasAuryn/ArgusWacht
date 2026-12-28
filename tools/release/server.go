@@ -14,18 +14,33 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"feuerwache.local/monitor/internal/serverupdate"
+	"feuerwache.local/monitor/internal/updates"
 )
 
-const signingSeed = "ARGUSWACHT_SERVER_SIGNING_SEED"
+const (
+	signingSeed       = "ARGUSWACHT_SERVER_SIGNING_SEED"
+	clientSigningSeed = "ARGUSWACHT_CLIENT_SIGNING_SEED"
+	clientBuildEnv    = "ARGUSWACHT_CLIENT_BUILD"
+)
 
 func serverName(target string) string { return "arguswacht-server-" + target }
 
-func signingKey() (ed25519.PrivateKey, error) {
-	raw := os.Getenv(signingSeed)
-	if err := os.Unsetenv(signingSeed); err != nil {
+func clientBuildTime() (int64, error) {
+	raw := os.Getenv(clientBuildEnv)
+	build, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || build <= 0 || build > 253402300799 || strconv.FormatInt(build, 10) != raw {
+		return 0, errors.New(clientBuildEnv + " must contain the commit timestamp in Unix seconds")
+	}
+	return build, nil
+}
+
+func signingKey(name string) (ed25519.PrivateKey, error) {
+	raw := os.Getenv(name)
+	if err := os.Unsetenv(name); err != nil {
 		return nil, err
 	}
 	var seed [ed25519.SeedSize]byte
@@ -35,7 +50,7 @@ func signingKey() (ed25519.PrivateKey, error) {
 			return ed25519.NewKeyFromSeed(seed[:]), nil
 		}
 	}
-	return nil, errors.New(signingSeed + " must contain exactly 64 hexadecimal characters")
+	return nil, errors.New(name + " must contain exactly 64 hexadecimal characters")
 }
 
 func readMetadata(dir, name string) ([]byte, error) {
@@ -70,8 +85,15 @@ func unsignedManifest(dir, v string) (manifest, error) {
 	if err != nil || len(revision) != 20 && len(revision) != 32 {
 		return info, errors.New("expected a clean source revision")
 	}
-	if sha := os.Getenv("GITHUB_SHA"); sha != "" && sha != info.Revision {
+	if os.Getenv("GITHUB_SHA") != info.Revision {
 		return info, errors.New("release revision differs from GITHUB_SHA")
+	}
+	build, err := clientBuildTime()
+	if err != nil {
+		return info, err
+	}
+	if info.ClientBuild != build {
+		return info, errors.New("client build differs from the release manifest")
 	}
 	base := "arguswacht-" + v + "-"
 	required := []string{base + "compose.zip"}
@@ -102,12 +124,51 @@ func unsignedManifest(dir, v string) (manifest, error) {
 	return info, nil
 }
 
-func signServer(root string, verify func(serverupdate.Release, string, string) error) error {
-	key, err := signingKey()
+func (info manifest) writeSignature(stage, name string, release any) error {
+	raw, err := json.MarshalIndent(release, "", "  ")
 	if err != nil {
 		return err
 	}
+	raw = append(raw, '\n')
+	if err := os.WriteFile(filepath.Join(stage, name), raw, 0644); err != nil {
+		return err
+	}
+	info.Artifacts[name] = fmt.Sprintf("%x", sha256.Sum256(raw))
+	return nil
+}
+
+// Each client is the native program from this exact server build. Sign the
+// staged copy in the client protocol and check it against the server digest.
+func signClient(src, dst string, server serverupdate.Release, build int64, key ed25519.PrivateKey, publisher []byte) (updates.Release, error) {
+	var r updates.Release
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return r, err
+	}
+	if err := os.WriteFile(dst, data, 0755); err != nil {
+		return r, err
+	}
+	r, err = updates.SignRelease(dst, server.Platform, server.Arch, server.Version, build, key)
+	if err != nil {
+		return r, err
+	}
+	if r.SHA256 != server.SHA256 || r.Size != server.Size {
+		return r, errors.New("client copy differs from signed server binary")
+	}
+	return r, updates.VerifyRelease(r, server.Platform, server.Arch, publisher)
+}
+
+func signAssets(root string, verify func(serverupdate.Release, string, string) error, publisher []byte) error {
+	key, serverErr := signingKey(signingSeed)
 	defer clear(key)
+	clientKey, clientErr := signingKey(clientSigningSeed)
+	defer clear(clientKey)
+	if err := errors.Join(serverErr, clientErr); err != nil {
+		return err
+	}
+	if !bytes.Equal(clientKey.Public().(ed25519.PublicKey), publisher) || bytes.Equal(key.Public().(ed25519.PublicKey), publisher) {
+		return errors.New("expected a separate client signing key matching the official publisher")
+	}
 	v, err := version()
 	if err != nil {
 		return err
@@ -136,17 +197,26 @@ func signServer(root string, verify func(serverupdate.Release, string, string) e
 		if r.SHA256 != info.Artifacts[name] {
 			return fmt.Errorf("binary changed while signing %s", target)
 		}
-		raw, err := json.MarshalIndent(r, "", "  ")
+		if err := info.writeSignature(stage, name+".json", r); err != nil {
+			return err
+		}
+		names = append(names, name+".json")
+		if !updates.ValidTarget(platform, arch) {
+			continue
+		}
+		client := "arguswacht-client-" + target
+		if platform == "windows" {
+			client += ".exe"
+		}
+		release, err := signClient(filepath.Join(dir, name), filepath.Join(stage, client), r, info.ClientBuild, clientKey, publisher)
 		if err != nil {
+			return fmt.Errorf("sign client %s: %w", target, err)
+		}
+		info.Artifacts[client] = release.SHA256
+		if err := info.writeSignature(stage, client+".json", release); err != nil {
 			return err
 		}
-		raw = append(raw, '\n')
-		name += ".json"
-		if err := os.WriteFile(filepath.Join(stage, name), raw, 0644); err != nil {
-			return err
-		}
-		info.Artifacts[name] = fmt.Sprintf("%x", sha256.Sum256(raw))
-		names = append(names, name)
+		names = append(names, client, client+".json")
 	}
 	if err := info.writeMetadata(stage); err != nil {
 		return err

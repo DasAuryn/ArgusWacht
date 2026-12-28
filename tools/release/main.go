@@ -35,11 +35,12 @@ var dockerStart []byte
 var targets = []string{"linux-amd64", "linux-arm64", "windows-amd64", "darwin-amd64", "darwin-arm64"}
 
 type manifest struct {
-	Version   string            `json:"version"`
-	Revision  string            `json:"revision"`
-	Go        string            `json:"go"`
-	Modules   map[string]string `json:"go_module_sums"`
-	Artifacts map[string]string `json:"artifact_sha256"`
+	Version     string            `json:"version"`
+	Revision    string            `json:"revision"`
+	ClientBuild int64             `json:"client_build,omitempty"`
+	Go          string            `json:"go"`
+	Modules     map[string]string `json:"go_module_sums"`
+	Artifacts   map[string]string `json:"artifact_sha256"`
 }
 
 func version() (string, error) {
@@ -83,16 +84,21 @@ func nativeNames(target string) (string, string) {
 	return "monitor", ".tar.gz"
 }
 
-func build(target, revision, dir string, common []file, serverAssets bool) error {
+func build(target, revision, dir string, common []file, clientBuild int64) error {
 	fmt.Println("Building", target)
 	exe, _ := nativeNames(target)
 	path := filepath.Join(dir, exe)
+	flags := "-ldflags=-s -w -X main.revision=" + revision
+	platform, arch, _ := strings.Cut(target, "-")
+	if clientBuild > 0 && updates.ValidTarget(platform, arch) {
+		flags += fmt.Sprintf(" -X main.clientBuild=%d", clientBuild)
+	}
 	cmd := goCommand(target, "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-		"-ldflags=-s -w -X main.revision="+revision, "-o", path, ".")
+		flags, "-o", path, ".")
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s: %w", target, err)
 	}
-	return packageNative(dir, target, common, serverAssets)
+	return packageNative(dir, target, common, clientBuild > 0)
 }
 
 func packageNative(dir, target string, common []file, serverAssets bool) error {
@@ -114,12 +120,21 @@ func packageNative(dir, target string, common []file, serverAssets bool) error {
 }
 
 func prepare(root string, images map[string]string, serverAssets bool) error {
-	if _, ok := os.LookupEnv(signingSeed); ok {
-		return errors.New("provide the signing seed only for -sign-server")
+	for _, name := range []string{signingSeed, clientSigningSeed} {
+		if _, ok := os.LookupEnv(name); ok {
+			return errors.New("provide signing seeds only for -sign-server")
+		}
 	}
 	v, err := version()
 	if err != nil {
 		return err
+	}
+	var clientBuild int64
+	if serverAssets {
+		clientBuild, err = clientBuildTime()
+		if err != nil {
+			return err
+		}
 	}
 	dest := filepath.Join(root, v)
 	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
@@ -181,11 +196,11 @@ func prepare(root string, images map[string]string, serverAssets bool) error {
 		return err
 	}
 	for _, target := range targets {
-		if err := build(target, rev, dir, common, serverAssets); err != nil {
+		if err := build(target, rev, dir, common, clientBuild); err != nil {
 			return err
 		}
 	}
-	info := manifest{v, rev, runtime.Version(), sums, nil}
+	info := manifest{Version: v, Revision: rev, ClientBuild: clientBuild, Go: runtime.Version(), Modules: sums}
 	if err := checksums(dir, info); err != nil {
 		return err
 	}
@@ -260,7 +275,7 @@ func main() {
 	amd := flag.String("docker-amd64", "", "optional Linux AMD64 Docker image tar")
 	arm := flag.String("docker-arm64", "", "optional Linux ARM64 Docker image tar")
 	assets := flag.Bool("server-assets", false, "also keep native binaries for signing")
-	sign := flag.Bool("sign-server", false, "sign previously built server assets without running build tools")
+	sign := flag.Bool("sign-server", false, "sign server and client assets without running build tools")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		log.Fatal("unexpected arguments")
@@ -269,7 +284,7 @@ func main() {
 		if *assets || *amd != "" || *arm != "" {
 			log.Fatal("-sign-server cannot be combined with build options")
 		}
-		if err := signServer(*root, serverupdate.Verify); err != nil {
+		if err := signAssets(*root, serverupdate.Verify, updates.OfficialPublisher()); err != nil {
 			log.Fatal(err)
 		}
 		return

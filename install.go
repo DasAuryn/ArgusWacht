@@ -330,10 +330,12 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 		}
 		if c.Role == "client" {
 			fmt.Fprintln(out, "Das neue Konto erhält Leserechte für die gewählten Quellen. Aktiviert werden sie in der Zentrale.")
-			if platform == "linux" && c.Sources != "native" {
+			if platform == "linux" {
 				fmt.Fprintln(out, "Bei Bedarf installiert der Assistent Hilfspakete für Protokollzugriffe über APT oder DNF.")
 				if strings.Contains(c.Sources, "docker") {
 					fmt.Fprintln(out, "Bei lokaler Docker Engine richtet er einen separaten Ereignisexport ein und startet ihn.")
+				} else {
+					fmt.Fprintln(out, "Bei lokaler Docker Engine bereitet er den Ereignisexport vor. Aktivieren kannst du ihn in der Zentrale.")
 				}
 			}
 		}

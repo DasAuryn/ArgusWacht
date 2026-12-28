@@ -23,12 +23,14 @@ import (
 	"feuerwache.local/monitor/internal/policy"
 )
 
-// Hub keeps the startup catalog immutable. Approvals are local to this process
+// Hub keeps each verified release immutable. Approvals are local to this process
 // and to one enrolled leaf. They never survive a restart or certificate change.
 type Hub struct {
 	cfg       *control.Control
 	dir       string
 	publisher []byte
+	catalog   string
+	official  *officialCatalog
 	releases  map[string]*Release
 	mu        sync.Mutex
 	clients   map[string]*clientState
@@ -36,21 +38,26 @@ type Hub struct {
 
 type clientState struct {
 	Report
-	cert     []byte
-	lastSeen time.Time
-	approved int64
-	fetched  bool
+	cert       []byte
+	lastSeen   time.Time
+	docker     string
+	dockerSeen time.Time
+	approved   int64
+	fetched    bool
 	// A delayed report of an old version must not re-enable a build that
 	// has been installed, attempted or rolled back on this client.
 	floor int64
 }
 
 type View struct {
+	Catalog string       `json:"catalog,omitempty"`
 	Ready   bool         `json:"ready"`
 	Clients []ClientView `json:"clients"`
 }
 
 type ClientView struct {
+	PackageStatus  string    `json:"package_status,omitempty"`
+	Docker         string    `json:"docker,omitempty"`
 	Name           string    `json:"name"`
 	Platform       string    `json:"platform"`
 	Arch           string    `json:"arch,omitempty"`
@@ -73,7 +80,13 @@ func Open(state string, cfg *control.Control) *Hub {
 	if state == "" || cfg.View().Demo {
 		return h
 	}
+	h.catalog = "invalid"
 	info, err := os.Lstat(h.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		h.catalog = "official"
+		h.dir = filepath.Join(state, "official-client-updates")
+		return h
+	}
 	if err != nil || !info.IsDir() {
 		return h
 	}
@@ -81,6 +94,7 @@ func Open(state string, cfg *control.Control) *Hub {
 	if err != nil {
 		return h
 	}
+	h.catalog = "local"
 	h.publisher = pub
 	for _, target := range [][2]string{{"linux", "amd64"}, {"linux", "arm64"}, {"windows", "amd64"}} {
 		platform, arch := target[0], target[1]
@@ -96,13 +110,13 @@ func (h *Hub) release(c *clientState) *Release {
 	return h.releases[c.Platform+"/"+c.Arch]
 }
 
-func (c *clientState) status(r *Release) string {
+func (h *Hub) status(c *clientState, r *Release) string {
 	switch {
 	case c.Status == "installing":
 		return "installing"
 	case c.approved != 0:
 		return "pending"
-	case r != nil && r.Build > c.floor && CanUpgrade(c.Version, r.Version):
+	case r != nil && (h.catalog != "official" || c.Version != r.Version) && r.Build > c.floor && CanUpgrade(c.Version, r.Version):
 		return "available"
 	case c.Status == "rollback" || c.Status == "failed":
 		return c.Status
@@ -136,16 +150,20 @@ func (h *Hub) View() View {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.prune()
-	v := View{Ready: len(h.releases) > 0, Clients: []ClientView{}}
+	v := View{Catalog: h.catalog, Ready: len(h.releases) > 0, Clients: []ClientView{}}
 	for _, s := range h.cfg.Servers() {
 		if !s.Managed || s.Method != "collector" || !s.Enrolled {
 			continue
 		}
-		item := ClientView{Name: s.Name, Platform: s.Platform, Status: "unknown"}
+		item := ClientView{Name: s.Name, Platform: s.Platform, Status: "unknown", PackageStatus: "waiting"}
 		if c := h.clients[s.Name]; c != nil {
 			r := h.release(c)
 			item.Arch, item.Version, item.Build, item.LastSeen = c.Arch, c.Version, c.Build, c.lastSeen
-			item.Status = c.status(r)
+			item.Status = h.status(c, r)
+			if time.Since(c.dockerSeen) < time.Minute {
+				item.Docker = c.docker
+			}
+			item.PackageStatus = h.packageStatus(c.Platform + "/" + c.Arch)
 			if r != nil {
 				item.Available, item.AvailableBuild = r.Version, r.Build
 			}
@@ -159,6 +177,10 @@ func (h *Hub) Change(change Change) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.prune()
+	if change.Operation == "refresh" && h.official != nil && change.Name == "" && change.Build == 0 {
+		h.official.retry()
+		return nil
+	}
 	c := h.clients[change.Name]
 	if c == nil || change.Build <= 0 {
 		return errors.New("Keine aktuelle Versionsmeldung dieses Clients")
@@ -169,7 +191,7 @@ func (h *Hub) Change(change Change) error {
 	}
 	switch change.Operation {
 	case "approve":
-		if c.status(r) != "available" {
+		if h.status(c, r) != "available" {
 			return errors.New("Nur einen neueren, noch nicht versuchten Build freigeben")
 		}
 		c.approved = r.Build
@@ -209,6 +231,12 @@ func (h *Hub) check(name string, der []byte, r Report) (Offer, bool) {
 		return Offer{}, false
 	}
 	offer := Offer{Publisher: h.publisher}
+	if h.official != nil {
+		if h.releases[r.Platform+"/"+r.Arch] == nil {
+			offer.Publisher = nil
+			h.official.signal()
+		}
+	}
 	c := h.clients[name]
 	if c == nil || !bytes.Equal(der, c.cert) {
 		h.prune()
@@ -220,6 +248,7 @@ func (h *Hub) check(name string, der []byte, r Report) (Offer, bool) {
 	}
 	if c.Arch != r.Arch || c.Build != r.Build || c.Version != r.Version {
 		c.approved, c.fetched = 0, false
+		c.docker = ""
 	}
 	if r.Status == "installing" {
 		// The client rechecks approval after verifying its download. A cancel
@@ -371,4 +400,23 @@ func (h *Hub) download(w http.ResponseWriter, name string, der []byte, build int
 	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
 	w.Header().Set("Content-Length", strconv.FormatInt(r.Size, 10))
 	_, _ = io.Copy(w, io.NewSectionReader(f, 0, r.Size))
+}
+
+// ObserveDocker accepts only the current Linux worker's coarse status. No
+// diagnostic text, commands or local paths are accepted from the client.
+func (h *Hub) ObserveDocker(name string, der []byte, status string) {
+	switch status {
+	case "needs_permission", "ready", "missing_engine", "starting", "error", "waiting":
+	default:
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.clients[name]
+	if c == nil || c.Platform != "linux" || !bytes.Equal(c.cert, der) {
+		return
+	}
+	if _, ok := h.enrolled(name, der); ok {
+		c.docker, c.dockerSeen = status, time.Now()
+	}
 }

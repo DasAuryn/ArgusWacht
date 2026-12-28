@@ -4,7 +4,7 @@
 
 ArgusWacht ist eine lokale IT-Überwachung für **Feuerwehren und Leitstellen**. Die Zentrale erkennt auffällige Anmeldungen, verknüpft Ereignisse über mehrere Dienste hinweg und meldet Ausfälle. Ihr könnt den Server im Gerätehaus ebenso überwachen wie die Dienste einer Leitstelle. Für öffentliche Statusmeldungen zu Leitstellenanbindungen und Alarmierungsdiensten legt ihr die Regeln je Anbieter fest.
 
-**[Handbuch](docs/wiki/Home.md) · [Updates](docs/wiki/Updates.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Release-Kandidaten](docs/wiki/Rollout.md) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md) · [Client-Updates](docs/wiki/Rollout.md#client-updates-über-die-zentrale)**
+**[Handbuch](docs/wiki/Home.md) · [Updates](docs/wiki/Updates.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Release-Kandidaten](docs/wiki/Rollout.md) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md) · [Client-Updates](docs/wiki/Updates.md#client-aktualisieren)**
 
 ## Aus dem Quellcode installieren
 
@@ -23,6 +23,10 @@ Für eine neue Zentrale legt `./install.sh -owner leitung` den Inhabernamen fest
 **Nach der Linux-Installation** läuft die Zentrale als Dienst. Öffnet die [Webverwaltung auf dem Server oder im LAN](docs/wiki/Installation.md#linux-zentrale-öffnen). `./monitor` im geklonten Projektordner ist dafür kein weiterer Installationsschritt. Für ältere Linux-Dienste gibt es einen [einmaligen Update-Befehl](docs/wiki/Updates.md#linux-zentrale-aktualisieren).
 
 Unter **Server → Server-Updates** können Inhaber und Administratoren [neue Versionen der Zentrale freigeben](docs/wiki/Updates.md). Die Zentrale prüft beim Start und alle sechs Stunden die [GitHub-Releases](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases).
+
+Ab `v0.1.0-rc.6` lädt die Zentrale für gekoppelte Linux- und Windows-Clients die signierten Programme zur eigenen Version automatisch von GitHub. Unter **Server → Client-Updates** gebt ihr [jedes Update pro Rechner frei](docs/wiki/Updates.md#client-aktualisieren). Die Clients brauchen dafür keinen Internetzugang. Wenn ihr eigene Pakete in `state/updates` bereitstellt, bleibt die [lokale Verteilung](docs/wiki/Rollout.md#eigene-client-pakete) aktiv.
+
+Den [Docker-Sammler auf Linux-Clients](docs/wiki/Installation.md#docker-sammler-über-die-zentrale-einschalten) aktiviert ihr unter **Server → Einrichten**. Fehlt bei bestehenden Installationen die lokale Freigabe, bereitet `./install.sh --enable-docker` den Export einmalig auf dem Client vor.
 
 ## Lokal ausprobieren
 

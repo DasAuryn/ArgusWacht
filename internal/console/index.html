@@ -139,12 +139,12 @@
         <details id="clientUpdates" hidden>
           <summary class="heading">
             <strong>Client-Updates</strong>
-            <span class="minor" id="updateCount"></span>
+            <span class="minor" id="updateCount" role="status"></span>
             <span class="textAction" data-icon="down">Details</span>
           </summary>
           <div class="updateInfo">
             <span class="minor" id="updateHint"></span>
-            <button type="button" class="textAction" id="refreshUpdates">Stand prüfen</button>
+            <button type="button" class="textAction" id="refreshUpdates" aria-describedby="updateHint">Stand prüfen</button>
           </div>
           <p id="updateError" role="alert" hidden></p>
           <ul id="updateClients" aria-label="Softwarestand der Clients"></ul>

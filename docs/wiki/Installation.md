@@ -137,7 +137,7 @@ In der Zentrale **Systemanmeldungen** aktivieren und unter **Server → Einricht
 1. Den Client [per Nummer koppeln](#client-per-nummer-koppeln) oder das persönliche ZIP mit dem privaten Schlüssel geschützt zum Client übertragen. Für die ZIP-Installation **Client** wählen, die Serveradresse aus Schritt 4 und den Pfad zur ungeöffneten ZIP-Datei eingeben. Keine Webadresse, kein Admin-Passwort und keine GroupAlarm-Daten eingeben. Die Zentrale prüft die tatsächliche Zuordnung beim Verbindungsaufbau.
 2. **auto** lässt die bisher unterstützten Quellen ohne Webprotokolle zu. Nginx und Apache erfordern eine ausdrückliche Auswahl, etwa `native,nginx` oder `native,docker,apache`. Für die Diensteliste und Systemanmeldungen `native` einschließen. Der Client fragt alle zehn Sekunden ab, welche dieser Quellen die Zentrale freigeschaltet hat. Die Zentrale kann über diesen Weg keine beliebigen Pfade oder Befehle vorgeben.
 3. Dienstkonto wählen und den [Dienststart](#dienstkonto-und-start) prüfen. Anschließend die Überwachung in der Zentrale einschalten. Unter **Server → Einrichten** den Kontakt und den Zustand jeder Quelle prüfen. Erkannte Dienste bleiben einzeln schaltbar. Die ZIP-Kopie nach der Einrichtung geschützt entfernen.
-4. Für Nginx, Apache, Docker, MQTT, Kubernetes, Keycloak, Anwendungsereignisse und Fail2Ban bzw. IPBan die [festen Lesepfade](Dienste.md#feste-lesepfade) beachten. Ein laufender Dienst allein liefert noch keine Auditereignisse. Fehlt ein Export, muss ihn der jeweilige Betreiber einrichten. Nach einer Dateirotation die Leserechte kontrollieren.
+4. Für Nginx, Apache, Docker, MQTT, Kubernetes, Keycloak, Anwendungsereignisse und Fail2Ban bzw. IPBan die [festen Lesepfade](Dienste.md#feste-lesepfade) beachten. Ein laufender Dienst allein liefert noch keine Auditereignisse. Den [Docker-Export auf Linux-Clients](#docker-sammler-über-die-zentrale-einschalten) kann der Dienstassistent vorbereiten. Nach einer Dateirotation die Leserechte kontrollieren.
 
 ## Dienstkonto und Start
 
@@ -146,7 +146,7 @@ Die interaktive Installation mit Administratorrechten schlägt **1 Eigenes Diens
 Bei Neuinstallationen mit dem korrigierten Installer gelten folgende Namen und Standardordner.
 
 - **Linux mit systemd** verwendet `/opt/arguswacht-server` oder `/opt/arguswacht-client`. Die Neuanlage über [useradd](https://man7.org/linux/man-pages/man8/useradd.8.html) ergibt ein Systemkonto mit demselben Namen wie der Dienst, ohne Homeverzeichnis und mit `nologin`. Nur der Client mit `native` erhält über seine systemd-Unit Zugriff auf das Systemjournal. Für unterstützte vorhandene Logdateien versucht das Skript beim neuen Konto gezielt [Leserechte per ACL](https://man7.org/linux/man-pages/man1/setfacl.1.html) zu setzen. Für eigene ACLs und nicht von root kontrollierte Verzeichnisse gibt es einen Prüfhinweis. Bei beiden Dienstkonto-Optionen lädt der Installer die systemd-Konfiguration neu, aktiviert `arguswacht-server.service` oder `arguswacht-client.service` für den Systemstart, startet den Dienst und prüft, ob er läuft.
-- **Docker unter Linux** setzt eine laufende Docker Engine mit `/usr/bin/docker` und lokalem Socket voraus. Bei gewählter Docker-Quelle und fehlendem Export installiert der Assistent die benötigten Pakete `acl`, `logrotate` und `util-linux` bei Bedarf über APT oder DNF. Er richtet die Logrotation ein, aktiviert und startet `arguswacht-docker-events.service` und prüft den Dienststatus. Der separate Exportdienst läuft mit erhöhten Rechten. Das Clientkonto liest die Exportdatei ohne Mitgliedschaft in der Docker-Gruppe. Vorhandene eigene Exporte bleiben erhalten. Scheitert die Einrichtung des Exports, startet der Client trotzdem. [Docker-Export nachholen](#linux-clientdienst-reparieren).
+- **Docker unter Linux** benötigt eine laufende lokale Docker Engine mit `/usr/bin/docker` und `/var/run/docker.sock`. Der Dienstassistent bereitet den separaten Export, Leserechte und Logrotation vor. Er installiert fehlende Hilfspakete wie `acl`, `logrotate` und `util-linux` bei Bedarf über APT oder DNF. Bei gewählter Docker-Quelle startet der Export gleich. Sonst wartet er auf die [Aktivierung in der Zentrale](#docker-sammler-über-die-zentrale-einschalten). Eigene Exporte bleiben erhalten.
 - **Windows mit Windows PowerShell 5.1** verwendet unter `%ProgramFiles%` den Ordner `ArgusWacht-server` oder `ArgusWacht-client`. Die Windows-Skriptrichtlinie muss das lokale Registrierungsskript erlauben. Die Standardwahl verwendet ein [virtuelles Windows-Dienstkonto](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-service-accounts) namens `NT SERVICE\ArgusWachtServer` bzw. `NT SERVICE\ArgusWachtCollector`. Nur beim neuen Clientkonto mit `native` richtet der Assistent die Mitgliedschaft in der lokalen Gruppe [Event Log Readers](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-groups#event-log-readers) ein. Auf Domänencontrollern die Rechte manuell vergeben. Für vorhandene Exportdateien erhält das neue Clientkonto Leserechte. Docker erfordert hier einen laufenden Export nach `C:\ProgramData\SmartPSA\docker.jsonl`. Für bestehende Konten `DOMÄNE\Benutzer` im Anmeldedialog wählen und **Anmelden als Dienst** sowie Leserechte vorbereiten. Nach der Registrierung `Start-Service -Name ArgusWachtServer` bzw. `Start-Service -Name ArgusWachtCollector` verwenden. Beim nächsten Systemstart startet der Dienst automatisch.
 - **macOS** unterstützt die Serverrolle. Die Dienstinstallation unter `/Library/ArgusWacht` verwendet ein lokales Standardkonto. Bei Neuanlage fragt macOS nach dem Passwort für `arguswachtserver` und nach der Freigabe. Die Registrierung erfolgt als LaunchDaemon `de.arguswacht.server`. Zum Start `sudo /bin/launchctl bootstrap system /Library/LaunchDaemons/de.arguswacht.server.plist` ausführen oder den nächsten Systemstart abwarten.
 
@@ -162,7 +162,23 @@ Bei einem Abbruch nach der Kontoanlage können Konto, Dienst oder einzelne Recht
 
 ## Bestehende Clients aktualisieren
 
-Unter [Client-Updates über die Zentrale](Rollout.md#client-updates-über-die-zentrale) sind Paketbau, einmalige Nachrüstung und Freigabe beschrieben. Für bereits gekoppelte Linux-Clients mit der bisherigen systemd-Installation reicht nach dem Aktualisieren des Quellstands einmalig `./install.sh --update-client`. Bei der anschließenden Freigabe in der Zentrale bleibt die bisherige Server-ID erhalten.
+Wenn die Zentrale bereits eine Version und einen aktuellen Kontakt unter **Server → Client-Updates** zeigt, genügt die [Freigabe in der Zentrale](Updates.md#client-aktualisieren). Auch ein Client mit `v0.1.0-rc.3` kann das signierte Update empfangen. Nur ältere Installationen ohne Updater brauchen die [einmalige Nachrüstung](Rollout.md#client-updates-über-die-zentrale).
+
+## Docker-Sammler über die Zentrale einschalten
+
+1. Zentrale und gekoppelten Linux-Client auf mindestens `v0.1.0-rc.6` [aktualisieren](Updates.md). Die Überwachung für den Rechner einschalten.
+2. Unter **Server → Einrichten** den Rechner öffnen und **Docker** einschalten. Ist die Quelle schon eingeschaltet, bleibt sie aktiv. Der Client ruft den Quellenplan alle zehn Sekunden über seine bestehende Verbindung ab.
+3. Meldet der Client eine fehlende lokale Freigabe, auf **diesem Linux-Client** einmalig im aktualisierten Projektordner ausführen.
+
+```sh
+./install.sh --enable-docker
+```
+
+Der Befehl benötigt einmalig Administratorrechte auf dem Client. Er unterstützt die Standardinstallationen `/opt/arguswacht-client` und `/opt/smart-psa-client` und benötigt weder Go noch eine neue Kopplung oder einen Neustart des Clientdienstes. Bei später installierter Docker Engine lässt sich die Vorbereitung auf diesem Weg nachholen.
+
+Der Client erkennt die Freigabe beim nächsten Abruf. Bei Bedarf löst er über eine leere Datei eine fest eingerichtete systemd-Pfadeinheit aus. Nur der separate Exportdienst spricht mit Docker. Der Sammler liest `/var/log/smart-psa/docker.jsonl`. Das Dienstkonto braucht weder die Docker-Gruppe noch `sudo`. Keine Befehle oder Dateipfade werden von der Zentrale übermittelt.
+
+Unter **Server → Einrichten** die Rückmeldung und den Kontakt der Docker-Quelle prüfen. Bei fehlender Engine zuerst Docker auf dem Client prüfen. Wenn Docker in der Zentrale ausgeschaltet wird, endet das Einlesen. Der separate Export und die Logrotation können lokal weiterlaufen. Für SSH- und Windows-Quellen gelten die [festen Lesepfade](Dienste.md#feste-lesepfade).
 
 ## Linux-Clientdienst reparieren
 
@@ -186,7 +202,7 @@ Zuerst die Überwachung dieses Rechners in der Zentrale ausschalten, damit die W
 
 Nach Bestätigung stoppt und deaktiviert das Skript den vorhandenen Dienst `arguswacht-client.service` oder `smart-psa-client.service`. Die Dienstdatei und der Installationsordner einschließlich Zertifikaten und Lesepositionen werden in ein neues, nur für root zugängliches Verzeichnis unter `/opt/arguswacht-client-backup.*` bzw. `/opt/smart-psa-client-backup.*` verschoben. Den ausgegebenen Pfad aufbewahren. Die Sicherung enthält den privaten Schlüssel. Fehlt die Dienstdatei bereits, bleibt ein eventuell vorhandener Installationsordner unverändert. Für die Deinstallation ist kein Go erforderlich.
 
-Das Dienstkonto und bestehende Dateirechte bleiben erhalten. Bei erneuter Einrichtung **2 Bestehendes Dienstkonto** auswählen und den bisherigen Kontonamen angeben, standardmäßig `arguswacht-client` oder bei älteren Installationen `smart-psa-client`. Ein separater Docker-Exportdienst läuft unabhängig weiter. Bei dauerhafter Außerbetriebnahme auch den Zugang in der Zentrale widerrufen und verbleibende Rechte, Sicherungen und Exporte prüfen.
+Das Dienstkonto und bestehende Dateirechte bleiben erhalten. Bei erneuter Einrichtung **2 Bestehendes Dienstkonto** auswählen und den bisherigen Kontonamen angeben, standardmäßig `arguswacht-client` oder bei älteren Installationen `smart-psa-client`. Die vom Installer angelegte Pfadeinheit wird entfernt. Ein separater Docker-Exportdienst kann unabhängig weiterlaufen. Bei dauerhafter Außerbetriebnahme auch den Zugang in der Zentrale widerrufen und verbleibende Rechte, Sicherungen und Exporte prüfen.
 
 ## Vorgaben für die Installation
 

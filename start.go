@@ -131,7 +131,7 @@ var clientBuild = "0"
 
 func installedGroup(root string, c installation) collectorGroup {
 	return collectorGroup{
-		dir: filepath.Join(root, "private", "identity"), server: c.Server, list: c.Sources,
+		root: root, dir: filepath.Join(root, "private", "identity"), server: c.Server, list: c.Sources,
 		state: filepath.Join(root, "state", "group"), meshstick: c.Meshstick,
 	}
 }

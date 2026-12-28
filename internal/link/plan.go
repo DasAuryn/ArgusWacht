@@ -18,6 +18,8 @@ import (
 	"feuerwache.local/monitor/internal/policy"
 )
 
+const DockerStatusHeader = "X-ArgusWacht-Docker"
+
 const webStartHeader = "X-Monitor-Web-Start-"
 
 // The authenticated host can only fetch its own enabled input IDs. Neither
@@ -59,6 +61,11 @@ func sourcePlan(hosts Registry, observe func(policy.Host, []byte, string, string
 // The response body remains compatible with existing clients. Web readers
 // require a start revision to prevent replay across a pause, even offline.
 func (c *Client) Sources(ctx context.Context) (map[string]int, error) {
+	return c.SourcesWithDocker(ctx, "")
+}
+
+// The status is optional so a new worker also interoperates with older servers.
+func (c *Client) SourcesWithDocker(ctx context.Context, status string) (map[string]int, error) {
 	endpoint, err := url.JoinPath(c.base, "..", "sources")
 	if err != nil {
 		return nil, err
@@ -66,6 +73,9 @@ func (c *Client) Sources(ctx context.Context) (map[string]int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
+	}
+	if status != "" {
+		req.Header.Set(DockerStatusHeader, status)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

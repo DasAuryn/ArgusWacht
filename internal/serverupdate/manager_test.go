@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"feuerwache.local/monitor/internal/releasefeed"
 )
 
 type roundTrip func(*http.Request) (*http.Response, error)
@@ -66,14 +68,14 @@ func TestSignedServerUpdateRequiresApproval(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer m.Close()
-			base := assetBase + next + "/" + assetName()
+			base := releasefeed.AssetBase + next + "/" + assetName()
 			m.web.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
 				if req.Method != "GET" || req.Header.Get("Authorization") != "" || req.Body != nil {
 					t.Error("unexpected request")
 				}
 				var data []byte
 				switch req.URL.String() {
-				case feedURL:
+				case releasefeed.FeedURL:
 					if mode == "offline" {
 						return nil, errors.New("offline")
 					}
@@ -142,7 +144,7 @@ func TestServerUpdateRedirectPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (githubRedirect(req, nil) == nil) != strings.HasPrefix(raw, "https://release-assets.") || githubRedirect(req, make([]*http.Request, 4)) == nil {
+		if (releasefeed.NewClient().CheckRedirect(req, nil) == nil) != strings.HasPrefix(raw, "https://release-assets.") || releasefeed.NewClient().CheckRedirect(req, make([]*http.Request, 4)) == nil {
 			t.Fatal(raw)
 		}
 	}

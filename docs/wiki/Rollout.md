@@ -7,15 +7,15 @@ Ein Release-Kandidat (RC) dient der Abnahme auf den vorgesehenen Geräten. Zunä
 
 ## Veröffentlichung über GitHub
 
-Nach dem Merge in `main` liest die Action **Publish signed server release** die Datei [VERSION](../../VERSION). Für eine neue Veröffentlichung die Nummer im selben Pull Request erhöhen, etwa von `v0.1.0-rc.4` auf `v0.1.0-rc.5` oder zur stabilen Version `v0.1.0`. Ein vorhandener Tag bleibt unverändert. Bei einem Fehler das Protokoll prüfen und die Action für den betroffenen Stand erneut starten, sofern der Tag noch frei ist.
+Nach dem Merge in `main` liest die Action **Publish signed server and client release** die Datei [VERSION](../../VERSION). Für eine neue Veröffentlichung die Nummer im selben Pull Request erhöhen, etwa von `v0.1.0-rc.5` auf `v0.1.0-rc.6` oder zur stabilen Version `v0.1.0`. Ein vorhandener Tag bleibt unverändert. Bei einem Fehler das Protokoll prüfen und die Action für den betroffenen Stand erneut starten, sofern der Tag noch frei ist.
 
-Die Action prüft den Quellcode und veröffentlicht native Archive, die Compose-Vorlage, Prüfsummen, ein Manifest und fünf signierte Serverprogramme unter [Releases](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases). Versionen mit `-rc.N` erscheinen als Vorabversion. Für die manuelle Installation das Archiv der eigenen Plattform wählen. Die Dateien `arguswacht-server-…` und die gleichnamigen JSON-Dateien nutzt die [Webverwaltung der Zentrale](Updates.md#zentrale-über-die-weboberfläche-aktualisieren). Docker-Images und mobile Apps haben eigene Build-Schritte.
+Die Action prüft den Quellcode und veröffentlicht native Archive, die Compose-Vorlage, Prüfsummen, ein Manifest, fünf signierte Serverprogramme und drei signierte Clientprogramme unter [Releases](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases). Versionen mit `-rc.N` erscheinen als Vorabversion. Für die manuelle Installation das Archiv der eigenen Plattform wählen. Die Dateien `arguswacht-server-…` und die gleichnamigen JSON-Dateien nutzt die [Webverwaltung der Zentrale](Updates.md#zentrale-über-die-weboberfläche-aktualisieren). Docker-Images und mobile Apps haben eigene Build-Schritte.
 
-Die Signatur der Serverprogramme wird mit dem eingebetteten öffentlichen Schlüssel geprüft. Der zugehörige private Schlüssel liegt im GitHub-Environment `server-releases` als `ARGUSWACHT_SERVER_SIGNING_SEED`. Den Zugriff auf `main` und Änderungen am Veröffentlichungsworkflow beschränken. Ein Wechsel dieses Schlüssels erfordert einen geplanten Übergang für bereits installierte Zentralen. Die bestehenden Signaturschlüssel der Client-Pakete bleiben getrennt.
+Der Workflow signiert die Programme mit zwei getrennten Ed25519-Schlüsseln. Die zugehörigen Secrets `ARGUSWACHT_SERVER_SIGNING_SEED` und `ARGUSWACHT_CLIENT_SIGNING_SEED` im GitHub-Environment `server-releases` stehen nur beim Signieren zur Verfügung. Der Workflow prüft jede Signatur mit dem zugehörigen eingebetteten öffentlichen Schlüssel. Den Zugriff auf `main` und Änderungen am Veröffentlichungsworkflow beschränken. Ein Schlüsselwechsel erfordert einen geplanten Übergang für bestehende Installationen.
 
 ## Passendes Paket wählen
 
-Die Dateinamen beginnen mit `arguswacht-<Version>-`. Jede neue Kandidatenversion erhält eine eigene Nummer in `VERSION`.
+Die Dateinamen der Installationsarchive beginnen mit `arguswacht-<Version>-`. Jede neue Kandidatenversion erhält eine eigene Nummer in `VERSION`.
 
 | Ziel | Paket | Rollen |
 | --- | --- | --- |
@@ -88,13 +88,31 @@ Läuft die Zentrale als Linux-Systemdienst, folgt der [Anleitung zur Aktualisier
 
 ## Client-Updates über die Zentrale
 
-Unter **Server → Client-Updates** zeigt die Zentrale für jeden gekoppelten nativen Client die gemeldete Version, das Betriebssystem, die Architektur, den letzten Kontakt und das passende Paket. Die Build-Nummer unterscheidet auch zwei Builds derselben Versionsnummer. Die Zentrale kann Pakete für Linux AMD64, Linux ARM64 und Windows AMD64 bereitstellen. SSH-Ziele und Container werden separat aktualisiert.
+Unter **Server → Client-Updates** sehen Inhaber und Administratoren die gemeldete Version, Plattform, Architektur, den letzten Kontakt und das passende Paket für jeden gekoppelten nativen Client. Die [Kurzanleitung](Updates.md#client-aktualisieren) zeigt den Wechsel von `v0.1.0-rc.3`.
 
 ### Schritt 1 · Zentrale und Pakete vorbereiten
 
-Den gewünschten Quellstand auf dem Build-Rechner prüfen. Das Skript baut genau diesen ausgecheckten Stand. Es führt keinen automatischen Branchwechsel oder Git-Pull aus. Für eine im eigenen Benutzerkonto installierte Zentrale zuerst den bisherigen Datenordner identifizieren und [eine vollständige Sicherung anlegen](#update-und-rückkehr-zur-vorherigen-version).
+Ab `v0.1.0-rc.6` genügt im Regelfall die aktualisierte Zentrale mit Benutzerverwaltung und eingerichteter Client-Adresse. Bei der Versionsmeldung eines gekoppelten Clients sucht sie das Programm für seine Plattform und Architektur. Nur die Zentrale verbindet sich mit GitHub. Sie verwendet den Release-Tag ihrer laufenden Version. Die [Versionsmeldung des Clients](../datenschutz.md#client-updates) bleibt in der Zentrale. Pro Plattform benötigt sie zwei Dateien.
 
-**Zentrale im eigenen Benutzerkonto.** `--update-central` ist für ein Programm vorgesehen, das ihr selbst aus dem angegebenen Ordner startet. Für eine Zentrale als [Linux-Systemdienst](Updates.md) die Pakete wie weiter unten beschrieben getrennt bereitstellen. Für eine Zentrale im eigenen Benutzerkonto unter macOS zum Beispiel im Projektordner ausführen.
+| Plattform | Programm | Signierte Angaben zu Version, Build, Größe und SHA-256 |
+| --- | --- | --- |
+| Linux AMD64 | `arguswacht-client-linux-amd64` | `arguswacht-client-linux-amd64.json` |
+| Linux ARM64 | `arguswacht-client-linux-arm64` | `arguswacht-client-linux-arm64.json` |
+| Windows AMD64 | `arguswacht-client-windows-amd64.exe` | `arguswacht-client-windows-amd64.exe.json` |
+
+Die Windows-Datei ist direkt ausführbar. Das Clientprogramm ist auf derselben Plattform bytegleich mit dem Serverprogramm. Für den Client gilt eine eigene Signatur. Die Build-Nummer entspricht dem Commit-Zeitpunkt in Unix-Sekunden.
+
+Die Zentrale prüft die signierten Angaben mit dem eingebetteten öffentlichen Schlüssel aus `internal/updates/client.pub`. Nach dem Download prüft sie die Länge und die SHA-256-Prüfsumme. Geprüfte Pakete liegen unter `state/official-client-updates/` und werden nach einem Neustart vor der Wiederverwendung erneut geprüft. Bei einem Abruffehler versucht die Zentrale es im 15-Minuten-Takt oder nach **Stand prüfen** erneut.
+
+Offizielle Angebote erfordern eine höhere Versionsnummer und einen neueren Build. Wenn der Client bereits seine Version meldet, könnt ihr direkt zu [Schritt 3](#schritt-3--update-freigeben) gehen.
+
+#### Eigene Client-Pakete
+
+Existiert beim Start der Zentrale der Pfad `state/updates`, nutzt sie ausschließlich die lokalen Pakete. Das gilt auch bei fehlenden Dateien oder Leserechten. Den Ordner nur für eine selbst verwaltete Verteilung anlegen. Ein Client speichert den ersten über die authentifizierte Verbindung erhaltenen öffentlichen Schlüssel und lehnt spätere Änderungen ab. Bei vorhandenen eigenen Schlüsseln das bisherige Verfahren beibehalten.
+
+Für eigene Pakete kann auch ein neuerer Build derselben Versionsnummer freigegeben werden. Den gewünschten Quellstand auf dem Build-Rechner prüfen. Das Skript baut genau diesen ausgecheckten Stand. Es führt keinen automatischen Branchwechsel oder Git-Pull aus. Für eine im eigenen Benutzerkonto installierte Zentrale zuerst den bisherigen Datenordner identifizieren und [eine vollständige Sicherung anlegen](#update-und-rückkehr-zur-vorherigen-version).
+
+**Zentrale im eigenen Benutzerkonto.** `--update-central` ist für ein Programm vorgesehen, das ihr selbst aus dem angegebenen Ordner startet. Der Befehl erzeugt eigene Client-Pakete und aktiviert damit die lokale Verteilung. Für eine Zentrale im eigenen Benutzerkonto unter macOS zum Beispiel im Projektordner ausführen.
 
 ```sh
 ./install.sh --update-central "$HOME/Applications/ArgusWacht"
@@ -104,7 +122,7 @@ Der angegebene Ordner enthält die verwendete Programmdatei `monitor` und je nac
 
 Das Skript sichert die bisherige Programmdatei unter dem ausgegebenen Pfad, ersetzt sie und bereitet drei signierte Client-Pakete unter `state/updates` im Datenverzeichnis vor. Die neue Zentrale anschließend aus demselben Programmordner starten. Laufende Programme werden durch den Build allein nicht neu gestartet.
 
-**Zentrale als Systemdienst oder in Docker.** Die Pakete lassen sich auf einem getrennten Build-Rechner vorbereiten.
+**Zentrale als Systemdienst oder in Docker.** Die eigenen Pakete lassen sich auf einem getrennten Build-Rechner vorbereiten.
 
 ```sh
 go run ./tools/clientupdates -out ./bin/client-updates
@@ -112,11 +130,11 @@ go run ./tools/clientupdates -out ./bin/client-updates
 
 Den vollständigen Paketordner samt `publisher.pub` und den drei JSON-Dateien geschützt als `state/updates` im Datenverzeichnis bereitstellen. Leserechte für das Konto der Zentrale prüfen. Das passende Programm bzw. Image der Zentrale getrennt aktualisieren. Beim Start liest die Zentrale den Paketbestand ein.
 
-**Signaturschlüssel sichern.** Beim erstmaligen Paketbau erstellt das Werkzeug einen privaten Ed25519-Schlüssel im Konfigurationsordner des Benutzers. Unter macOS liegt er standardmäßig in `~/Library/Application Support/ArgusWacht/update-signing.key`, unter Linux in `$XDG_CONFIG_HOME/ArgusWacht/update-signing.key` bzw. `~/.config/ArgusWacht/update-signing.key`. Diesen Schlüssel getrennt vom Paketbestand geschützt sichern und beim Wechsel des Build-Rechners übernehmen. Er gehört weder ins Repository noch in die Verteilung. Jeder Client übernimmt den öffentlichen Schlüssel beim ersten Kontakt mit einer dafür eingerichteten, per TLS authentifizierten Zentrale und speichert ihn lokal. Spätere Änderungen werden abgelehnt. Eine automatische Schlüsselrotation ist nicht vorgesehen.
+**Signaturschlüssel sichern.** Beim erstmaligen Paketbau erstellt das Werkzeug einen privaten Ed25519-Schlüssel im Konfigurationsordner des Benutzers. Unter macOS liegt er standardmäßig in `~/Library/Application Support/ArgusWacht/update-signing.key`, unter Linux in `$XDG_CONFIG_HOME/ArgusWacht/update-signing.key` bzw. `~/.config/ArgusWacht/update-signing.key`. Diesen Schlüssel getrennt vom Paketbestand geschützt sichern und beim Wechsel des Build-Rechners übernehmen. Er gehört weder ins Repository noch in die Verteilung. Eine automatische Schlüsselrotation ist nicht vorgesehen.
 
 ### Schritt 2 · Ältere Clients einmalig nachrüsten
 
-Bei einer neuen Installation mit der Updatefunktion entfällt dieser Schritt. Steht bei einem älteren Client **Version fehlt**, zuerst Dienst und Verbindung prüfen. Unter Linux erkennt das Skript anhand des registrierten Dienstes den Standardordner `/opt/arguswacht-client` oder bei älteren Installationen `/opt/smart-psa-client`. Auf diesem Client den Quellstand aktualisieren und im Projektordner ausführen.
+Bei einer Versionsmeldung wie `v0.1.0-rc.3` ist die Updatefunktion bereits aktiv. Steht bei einem älteren Client **Version fehlt**, zuerst Dienst und Verbindung prüfen. Unter Linux erkennt das Skript anhand des registrierten Dienstes den Standardordner `/opt/arguswacht-client` oder bei älteren Installationen `/opt/smart-psa-client`. Auf diesem Client den Quellstand aktualisieren und im Projektordner ausführen.
 
 ```sh
 ./install.sh --update-client
@@ -126,7 +144,7 @@ Das Skript prüft die registrierte systemd-Unit, sichert die alte Programmdatei,
 
 ### Schritt 3 · Update freigeben
 
-1. **Server → Client-Updates** öffnen. Zuerst einen Testclient auswählen, Zielversion und Build prüfen und **Update freigeben** bestätigen. Die Freigabe gilt für das registrierte Zertifikat und genau einen Build. Bis zum Beginn der Installation lässt sie sich zurückziehen. Bei einem Neustart der Zentrale verfallen offene Freigaben.
+1. **Server → Client-Updates** öffnen und **Stand prüfen** wählen. Zuerst einen Testclient auswählen, Zielversion und Build prüfen und **Update freigeben** bestätigen. Die Freigabe gilt für das registrierte Zertifikat und genau einen Build. Bis zum Beginn der Installation lässt sie sich zurückziehen. Bei einem Neustart der Zentrale verfallen offene Freigaben.
 2. Der Client fragt etwa alle 30 Sekunden über den bestehenden TLS-Port der Zentrale nach. Er benötigt keinen eingehenden Port und keinen eigenen Internetzugang. Beim Download läuft die Überwachung weiter. Der Wechsel des Sammlers unterbricht sie kurz.
 3. Der Client prüft Plattform, Architektur, Signatur, Größe und SHA-256-Prüfsumme und holt vor dem Wechsel die Freigabe erneut ein. Die zuvor installierte Dienstdatei startet den aktualisierten Sammler aus `state/client-updates` mit den Rechten des Dienstkontos. Dafür muss das Konto dort schreiben und Programme ausführen dürfen. Bei einem Startfehler versucht der Client den vorherigen geprüften Stand und danach das Basisprogramm. Ein fehlgeschlagener Build wird nicht automatisch erneut installiert.
 4. Unter **Stand prüfen** die Rückmeldung des Clients kontrollieren und unter **Server → Einrichten** den Eingang der gewünschten Quellen prüfen. Danach weitere Clients einzeln freigeben.
