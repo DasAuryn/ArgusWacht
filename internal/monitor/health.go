@@ -15,6 +15,7 @@ import (
 	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/provider"
+	"feuerwache.local/monitor/internal/spectrum"
 )
 
 // SourceStatus handles outage and recovery edges from link.track, never raw
@@ -126,6 +127,8 @@ func (m *Monitor) dispatchHealth(ctx context.Context, h policy.Host, n healthNot
 	}
 	subject := "Quelle " + item.Service
 	switch {
+	case strings.HasPrefix(item.Rule, "spectrum_"):
+		subject = item.Service
 	case strings.HasPrefix(item.Rule, "provider_"):
 		subject = "öffentliche Statusseite"
 	case strings.HasPrefix(item.Rule, "server_"):
@@ -154,4 +157,31 @@ func (m *Monitor) dispatchHealth(ctx context.Context, h policy.Host, n healthNot
 		a.Type = flow.WarningType
 		notify("Messenger", a, n.messenger)
 	}
+}
+
+// SpectrumStatus reuses the configured delivery channels, preview mode and
+// per-channel receipts. A missing receiver cannot establish a radio outage.
+func (m *Monitor) SpectrumStatus(ctx context.Context, c spectrum.Change) {
+	if ctx.Err() != nil || c.At.IsZero() || !c.Band.Enabled {
+		return
+	}
+	b := c.Band
+	host := "Zentrale"
+	if b.Node != spectrum.Central {
+		host = strings.TrimPrefix(b.Node, "client:")
+	}
+	h := policy.Host{Name: host, Platform: "spectrum"}
+	status, code := c.Stage, "spectrum_"+c.Stage
+	switch c.Stage {
+	case "warning", "missing":
+	case "escalated":
+		code = "spectrum_escalation"
+	case "online":
+		code = "spectrum_recovered"
+	case "restored":
+		status = "online"
+	default:
+		return
+	}
+	m.recordHealth(ctx, h, "Funk · "+b.Name+" ("+b.Port+")", status, code, c.Reason, c.At, nil)
 }

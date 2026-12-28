@@ -114,7 +114,7 @@ func runContainerClient(ctx context.Context, dir string, c installation, ready f
 	go serveClientProbe(listener, &last)
 	group := collectorGroup{
 		dir: path.Join(dir, "private", "identity"), server: c.Server, list: c.Sources,
-		state: path.Join(dir, "state", "group"), onPoll: pulse,
+		state: path.Join(dir, "state", "group"), onPoll: pulse, meshstick: c.Meshstick,
 	}
 	return group.run(ctx, slog.New(slog.NewJSONHandler(os.Stdout, nil)), func() {
 		pulse()

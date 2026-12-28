@@ -4,6 +4,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const paths = {
+  radio: 'M2 12h4l3-9 5 18 3-9h5',
   phone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10 5h4M11 19h2',
   chat: 'M3 4h18v13H9l-6 4zM7 9h10M7 13h7',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -95,6 +96,7 @@ const statuses = {
 const titles = {
   network: 'Server & Zugänge',
   providers: 'Anbieterstatus',
+  spectrum: 'Funkspektrum',
   overview: 'Systemüberwachung',
   learning: 'Lokale Verhaltensanalyse',
   events: 'Ereignisse',
@@ -144,6 +146,8 @@ function route() {
   if (!$('updateClients').hasAttribute('aria-busy')) updateRequest?.abort();
   nextUpdateCheck = 0;
   $('providers').hidden = page !== 'providers';
+  $('spectrum').hidden = page !== 'spectrum';
+  spectrum.sync();
   $('rules').hidden = page !== 'rules';
   $('learning').hidden = page !== 'learning';
   $('incidents').hidden = page !== 'incidents';
@@ -167,7 +171,7 @@ function route() {
   else if (!$('providerList').hasAttribute('aria-busy')) providerRequest?.abort();
   if (page === 'incidents' && state) loadIncidents();
   else stopIncidents();
-  $('clock').hidden = page === 'learning' || page === 'incidents' || page === 'providers';
+  $('clock').hidden = ['learning', 'incidents', 'providers', 'spectrum'].includes(page);
   lastLogs = '';
   resetFlows();
   resetMobile();
@@ -210,6 +214,7 @@ async function refresh() {
     if (!previous && page === 'incidents') loadIncidents();
     if (!previous && page === 'learning') loadLearning();
     if (!previous && page === 'providers') loadProviders();
+    if (!previous && page === 'spectrum') spectrum.sync();
   } catch (err) {
     $('error').hidden = false;
     $('error').textContent = 'Daten konnten nicht aktualisiert werden. Die Anzeige kann veraltet sein.';
@@ -1384,6 +1389,440 @@ $('providerRefresh').onclick = () => loadProviders();
 document.addEventListener('visibilitychange', () => loadProviders());
 setInterval(loadProviders, 15000);
 
+const spectrum = (() => {
+  const plans = {
+    eu868: [863000000, 870000000],
+    uplink: [380012500, 384987500],
+    downlink: [390012500, 394987500],
+    tetra: [380012500, 394987500],
+    custom: [150000000, 960000000],
+  };
+  const labels = {
+    disabled: ['Pausiert', 'disabled'], waiting: ['Wartet', 'waiting'], offline: ['Messausfall', 'offline'],
+    learning: ['Lernphase', 'flow'], clear: ['Unauffällig', 'online'], pending: ['In Prüfung', 'partial'],
+    warning: ['Warnung', 'partial'], escalated: ['Eskalation', 'offline'],
+  };
+  const dialog = $('spectrumEditor'), form = $('bandForm'), f = form.elements;
+  const cards = new Map(), list = $('spectrumBands');
+  const number = (n, digits = 1) => n.toLocaleString('de-DE', { maximumFractionDigits: digits });
+  const mhz = hz => number(hz / 1000000, 6);
+  const readonly = () => !view || view.demo || state?.config.demo;
+  const visible = () => page === 'spectrum' && !document.hidden && state;
+  const receiver = id => view.nodes.find(n => n.id === id);
+  const units = { start_hz: 6, end_hz: 6, step_hz: 3 };
+  const parameters = ['name', 'node', 'port', 'profile', 'mode', 'enabled', ...Object.keys(units),
+    'threshold_dbm', 'delta_db', 'warn_seconds', 'alarm_seconds'];
+  let view, editing, timer, reader, writing = false;
+
+  function rangeText(b) {
+    if (b.profile === 'tetra') return '380,0125–384,9875 und 390,0125–394,9875 MHz · 400 Messpunkte';
+    if (b.start_hz === b.end_hz) return mhz(b.start_hz) + ' MHz · ein Messpunkt';
+    return mhz(b.start_hz) + '–' + mhz(b.end_hz) + ' MHz · ' +
+      ((b.end_hz - b.start_hz) / b.step_hz + 1) + ' Messpunkte';
+  }
+
+  // Shift decimal digits directly so a fractional hertz cannot be rounded onto the grid.
+  function toHz(value, digits) {
+    const parts = /^(\d{1,3})(?:[,.](\d+))?$/.exec(value.trim());
+    if (!parts || parts[2]?.length > digits) return NaN;
+    return Number(parts[1] + (parts[2] || '').padEnd(digits, '0'));
+  }
+
+  function draft() {
+    const b = { id: editing.id };
+    for (const key of parameters) {
+      const field = f.namedItem(key);
+      if (Object.hasOwn(units, key)) b[key] = toHz(field.value, units[key]);
+      else b[key] = field.type === 'checkbox' ? field.checked : field.type === 'number' ? field.valueAsNumber : field.value.trim();
+    }
+    return b;
+  }
+
+  function showPorts() {
+    const n = receiver(f.node.value);
+    const ports = n?.ports || [];
+    const options = $('spectrumPorts');
+    if (ports.length !== options.options.length || ports.some((port, i) => port !== options.options[i].value))
+      options.replaceChildren(...ports.map(port => new Option(port, port)));
+    const text = [
+      n?.online ? (ports.length ? 'Erkannt · ' + ports.join(', ') + '.' : 'Kein Meshstick erkannt.') : 'Messstelle nicht verbunden.',
+      n?.error,
+      f.node.value === 'central' ? '' : 'Am Client einmalig in der Einrichtung oder mit ARGUSWACHT_MESHSTICK=1 freigeben.',
+      'USB-Port auswählen oder vorab eintragen.',
+    ];
+    $('bandPortHelp').textContent = text.filter(Boolean).join(' ');
+  }
+
+  function profileDefaults() {
+    const profile = f.profile.value;
+    const [min, max] = profile === 'custom' ? plans.eu868 : plans[profile];
+    $('bandRange').hidden = profile === 'tetra';
+    f.start_hz.disabled = f.end_hz.disabled = profile === 'tetra';
+    f.start_hz.value = mhz(min);
+    f.end_hz.value = mhz(max);
+    f.step_hz.value = '25';
+    f.step_hz.readOnly = !['eu868', 'custom'].includes(profile);
+    f.mode.value = ['uplink', 'downlink', 'tetra'].includes(profile) ? 'adaptive' : 'busy';
+  }
+
+  function rangeError(b) {
+    if (b.profile === 'tetra') return [];
+    const [min, max] = plans[b.profile];
+    for (const key of Object.keys(units)) {
+      if (!Number.isInteger(b[key])) return [key, 'Zahl mit höchstens ' + units[key] + ' Nachkommastellen eingeben.'];
+    }
+    const bounds = 'Frequenz zwischen ' + mhz(min) + ' und ' + mhz(max) + ' MHz wählen.';
+    if (b.start_hz < min || b.start_hz > max) return ['start_hz', bounds];
+    if (b.end_hz < b.start_hz) return ['end_hz', 'Das Ende muss mindestens der Startfrequenz entsprechen.'];
+    if (b.end_hz > max) return ['end_hz', bounds];
+    if (b.step_hz < 25000 || b.step_hz > 500000) return ['step_hz', 'Schritte von 25 bis 500 kHz wählen.'];
+    if (f.step_hz.readOnly && (b.start_hz - min) % 25000)
+      return ['start_hz', 'Das 25-kHz-Raster beginnt bei ' + mhz(min) + ' MHz.'];
+    if ((b.end_hz - b.start_hz) % b.step_hz) return ['end_hz', 'Die Schrittweite muss genau bis zum Endpunkt führen.'];
+    if ((b.end_hz - b.start_hz) / b.step_hz >= 400) return ['end_hz', 'Höchstens 400 Messpunkte pro Band wählen.'];
+    return [];
+  }
+
+  function validate() {
+    const b = draft(), [invalid, issue] = rangeError(b);
+    const adaptive = b.mode === 'adaptive';
+    $('bandDelta').hidden = !adaptive;
+    f.delta_db.disabled = !adaptive;
+    if (!adaptive && !(b.delta_db >= 3 && b.delta_db <= 40)) b.delta_db = 12;
+    $('bandModeHelp').textContent = adaptive
+      ? 'Die ersten 30 Durchläufe bilden die Referenz. In dieser Zeit sollte der Funkbetrieb typisch sein.'
+      : 'Der Pegel muss am selben Messpunkt für die gewählte Dauer die Schwelle erreichen.';
+    $('bandRangeHelp').textContent = issue || rangeText(b) + ' · ' + number(b.step_hz / 1000, 3) + ' kHz Raster';
+    $('bandRangeHelp').classList.toggle('invalid', !!issue);
+    for (const key of Object.keys(units)) f.namedItem(key).setCustomValidity(key === invalid ? issue : '');
+    f.namedItem('name').setCustomValidity(/^[\p{L}0-9 ._()\-]+$/u.test(b.name) ? '' :
+      'Buchstaben, Ziffern, Leerzeichen, Punkte, Klammern, Binde- und Unterstriche verwenden.');
+    f.port.required = b.enabled;
+    const taken = b.enabled && b.port && view.bands.find(x => x.id !== b.id && x.enabled && x.node === b.node && x.port === b.port);
+    const validPort = /^usb-(?:0|[1-9]\d{0,2})-[1-9]\d{0,2}(?:\.[1-9]\d{0,2}){0,6}$/.test(b.port) &&
+      b.port.slice(4).split(/[.-]/).every(part => Number(part) <= 255);
+    f.port.setCustomValidity(b.port && !validPort ? 'USB-Port im Format usb-1-2.4 eingeben.' :
+      taken ? 'Dieser Port misst bereits das Band „' + taken.name + '“.' : '');
+    f.alarm_seconds.setCustomValidity(b.alarm_seconds <= b.warn_seconds ? 'Der Alarm muss später als die Warnung erfolgen.' : '');
+    return b;
+  }
+
+  function edit(b) {
+    if (writing || readonly()) return;
+    editing = { revision: view.revision, id: b?.id || '' };
+    form.reset();
+    $('bandTitle').textContent = b ? 'Band bearbeiten' : 'Band hinzufügen';
+    $('bandError').hidden = true;
+    const id = b?.node || 'central';
+    f.node.replaceChildren(...view.nodes.map(n => new Option(n.name, n.id)));
+    if (!receiver(id)) f.node.add(new Option(id === 'central' ? 'Zentrale' : id, id));
+    f.node.value = id;
+    f.profile.value = b?.profile || 'eu868';
+    profileDefaults();
+    const values = b || { threshold_dbm: -85, delta_db: 12, warn_seconds: 60, alarm_seconds: 300, enabled: false };
+    for (const key of parameters) {
+      if (!(key in values)) continue;
+      if (key === 'enabled') f.enabled.checked = values.enabled;
+      else if (Object.hasOwn(units, key)) f.namedItem(key).value = number(values[key] / 10 ** units[key], units[key]);
+      else f.namedItem(key).value = values[key];
+    }
+    showPorts();
+    validate();
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+  $('spectrumAdd').onclick = () => edit();
+  $('bandCancel').onclick = $('bandClose').onclick = () => { if (!writing) dialog.close(); };
+  dialog.oncancel = e => { if (writing) e.preventDefault(); };
+  form.oninput = () => {
+    $('bandError').hidden = true;
+    validate();
+  };
+  f.node.onchange = () => {
+    f.port.value = '';
+    showPorts();
+    validate();
+  };
+  f.profile.onchange = () => { profileDefaults(); validate(); };
+  f.mode.onchange = validate;
+  form.onsubmit = e => {
+    e.preventDefault();
+    const band = validate();
+    if (form.reportValidity()) change('save', band, editing.revision);
+  };
+
+  function change(action, band, revision = view.revision) {
+    if (readonly() || writing || !visible()) return;
+    if (action === 'delete' && !confirm('Band „' + band.name + '“ mit seiner Referenz löschen?')) return;
+    if (action === 'reset' && !confirm('Referenz für „' + band.name + '“ verwerfen und aus 30 neuen Durchläufen lernen?')) return;
+    if (action === 'save' && band.enabled && !confirm('Die Messung belegt den Empfangsteil an ' +
+      (receiver(band.node)?.name || band.node) + ' · ' + band.port +
+      '. Für dieses Band einen eigenen Stick verwenden. Messung einschalten oder aktualisieren?')) return;
+    const data = action === 'save'
+      ? Object.fromEntries(['id', ...parameters].map(key => [key, band[key]])) : { id: band.id };
+    load({ action, revision, band: data });
+  }
+
+  const palette = document.createElement('canvas').getContext('2d');
+  const gradient = palette.createLinearGradient(0, 0, 101, 0);
+  ['#162e55', '#177aaf', '#27d0be', '#f8d570', '#f46943'].forEach((color, i) => gradient.addColorStop(i / 4, color));
+  palette.fillStyle = gradient;
+  palette.fillRect(0, 0, 101, 1);
+  const colors = new Uint32Array(palette.getImageData(0, 0, 101, 1).data.buffer);
+
+  function addSweep(card, b) {
+    const { history } = card;
+    if (history.width !== b.levels.length) history.width = b.levels.length;
+    const ctx = history.getContext('2d');
+    ctx.drawImage(history, 0, 1);
+    const line = ctx.createImageData(history.width, 1);
+    const samples = new Uint32Array(line.data.buffer);
+    b.levels.forEach((value, i) => { samples[i] = colors[Math.min(100, Math.round(value + 130))]; });
+    ctx.putImageData(line, 0, 0);
+    card.at = b.at;
+  }
+
+  function draw(card) {
+    const { canvas, history, band: b } = card;
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    if (!width || !card.at) return;
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    const left = 39, right = width - 10, top = 12, bottom = 136;
+    const split = b.profile === 'tetra', gap = split ? 14 : 0;
+    const span = right - left - gap, count = b.levels.length;
+    const x = i => left + span * (i + 0.5) / count + (split && i >= 200 ? gap : 0);
+    const y = dbm => top - dbm / 130 * (bottom - top);
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = '#b6cee4';
+    ctx.textAlign = 'right';
+    ctx.lineWidth = 1;
+    for (let db = 0; db >= -120; db -= 30) {
+      ctx.fillText(db, left - 6, y(db) + 4);
+      ctx.strokeStyle = '#29445e';
+      ctx.beginPath();
+      ctx.moveTo(left, y(db));
+      ctx.lineTo(right, y(db));
+      ctx.stroke();
+    }
+    ctx.fillText('dBm', left - 6, bottom + 12);
+    ctx.imageSmoothingEnabled = false;
+    const segments = split ? [plans.uplink, plans.downlink] : [[b.start_hz, b.end_hz]];
+    segments.forEach(([start, end], part) => {
+      const n = count / segments.length, w = span / segments.length;
+      const from = part * n, l = left + part * (w + gap);
+      ctx.beginPath();
+      ctx.strokeStyle = '#f9b753';
+      ctx.setLineDash([5, 4]);
+      ctx.moveTo(l, y(b.threshold_dbm));
+      ctx.lineTo(l + w, y(b.threshold_dbm));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.strokeStyle = '#60e1e6';
+      ctx.lineWidth = 1.6;
+      for (let i = from; i < from + n; i++) ctx.lineTo(x(i), y(b.levels[i]));
+      ctx.stroke();
+      ctx.fillStyle = '#d6e6f4';
+      ctx.textAlign = 'center';
+      if (split && w < 185) ctx.fillText(part ? 'Downlink' : 'Uplink', l + w / 2, 158);
+      else if (n === 1) ctx.fillText(mhz(start) + ' MHz', l + w / 2, 158);
+      else {
+        ctx.textAlign = 'left';
+        ctx.fillText(mhz(start) + ' MHz', l, 158);
+        ctx.textAlign = 'right';
+        ctx.fillText(mhz(end) + ' MHz', l + w, 158);
+      }
+      ctx.fillStyle = '#0b192c';
+      ctx.fillRect(l, 174, w, 96);
+      ctx.drawImage(history, from, 0, n, history.height, l, 174, w, 96);
+    });
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#b6cee4';
+    ctx.fillText('Neu', left - 6, 185);
+    ctx.fillText('Älter', left - 6, 269);
+    const hz = b.reading.frequency_hz;
+    const index = (hz - b.start_hz) / b.step_hz - (split && hz >= plans.downlink[0] ? 200 : 0);
+    if (Number.isInteger(index) && index >= 0 && index < count) {
+      ctx.beginPath();
+      ctx.fillStyle = '#fff';
+      ctx.arc(x(index), y(b.levels[index]), 3.3, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+
+  function makeCard(id) {
+    const el = $('spectrumCard').content.firstElementChild.cloneNode(true);
+    const canvas = el.querySelector('canvas'), history = document.createElement('canvas');
+    history.height = 60;
+    const card = { el, canvas, history };
+    el.querySelector('.bandActions').onclick = event => {
+      const b = card.band;
+      switch (event.target.dataset.band) {
+        case 'edit': edit(b); break;
+        case 'toggle':
+          if (!b.port) edit({ ...b, enabled: true });
+          else change('save', { ...b, enabled: !b.enabled });
+          break;
+        case 'reset': change('reset', b); break;
+        case 'delete': change('delete', b); break;
+      }
+    };
+    list.append(el);
+    cards.set(id, card);
+    return card;
+  }
+
+  function showBand(b) {
+    const card = cards.get(b.id) || makeCard(b.id);
+    const field = name => card.el.querySelector('.band' + name);
+    const measurement = b.reading, n = receiver(b.node);
+    const status = b.enabled ? measurement.status : 'disabled';
+    const [label, color] = labels[status] || ['Stand unbekannt', 'info'];
+    field('Name').textContent = b.name;
+    field('Source').textContent = [n?.name || b.node, b.port || 'Port offen', rangeText(b)].join(' · ');
+    field('Status').className = 'bandStatus status ' + color;
+    field('Status').textContent = label;
+    const titles = { loss: 'Erwarteter Träger fehlt', rise: 'Ungewöhnlicher Pegelanstieg', busy: 'Anhaltende Belegung' };
+    const messages = { disabled: 'Messung pausiert', waiting: 'Erster Durchlauf steht aus',
+      offline: 'Keine aktuelle Messung', learning: 'Referenz wird gelernt', clear: 'Aktueller Messpunkt' };
+    field('Reading').textContent = (messages[status] || titles[measurement.kind] || label) +
+      (status === 'learning' ? ' · ' + measurement.learned + '/30' : '') +
+      (measurement.seconds > 0 && ['pending', 'warning', 'escalated'].includes(status)
+        ? ' · ' + number(measurement.seconds) + ' s' : '');
+    field('Reason').textContent = measurement.reason || (status === 'offline' ? n?.error || '' : '');
+    field('Plan').textContent = (b.mode === 'adaptive' ? 'Lernend · ' + number(b.delta_db) + ' dB Abweichung' : 'Dauerbelegung') +
+      ' · Warnung ab ' + number(b.warn_seconds) + ' s · Alarm ab ' + number(b.alarm_seconds) + ' s';
+    field('Time').textContent = b.at ? 'Letzte Messung · ' + new Date(b.at).toLocaleString('de-DE') : '';
+    field('Actions').hidden = readonly();
+    card.el.querySelector('[data-band="toggle"]').textContent = b.enabled ? 'Pausieren' : b.port ? 'Einschalten' : 'Port zuweisen';
+    const key = [b.node, b.port, b.profile, b.start_hz, b.end_hz, b.step_hz].join(':');
+    if (card.key !== key || (status === 'disabled' && card.at)) {
+      card.key = key;
+      card.at = '';
+      card.history.width = 0;
+    }
+    card.band = b;
+    const size = b.profile === 'tetra' ? 400 : (b.end_hz - b.start_hz) / b.step_hz + 1;
+    const current = ['learning', 'clear', 'pending', 'warning', 'escalated'].includes(status) &&
+      b.at && b.levels?.length === size && size > 0 && size <= 400 && b.levels.every(x => Number.isFinite(x) && x >= -130 && x <= 0);
+    field('Plot').hidden = !current;
+    if (!current) return;
+    field('Frequency').textContent = mhz(measurement.frequency_hz) + ' MHz';
+    field('Level').textContent = number(measurement.peak_dbm) + ' dBm';
+    field('Occupancy').textContent = number(measurement.occupancy) + ' %';
+    field('Sweep').textContent = number(b.sweep_ms) + ' ms';
+    field('Threshold').textContent = 'Schwelle ' + number(b.threshold_dbm) + ' dBm';
+    card.canvas.setAttribute('aria-label', 'Empfangspegel und Wasserfall · ' + rangeText(b) + ' · ' +
+      field('Frequency').textContent + ' bei ' + field('Level').textContent);
+    if (b.at !== card.at) {
+      addSweep(card, b);
+      draw(card);
+    }
+  }
+
+  function show(data) {
+    view = data;
+    const active = view.bands.filter(b => b.enabled && b.reading.status !== 'disabled').length;
+    $('spectrumCount').textContent = active + ' von ' + view.bands.length + ' aktiv';
+    const devices = view.nodes.filter(n => n.online && n.ports?.length);
+    $('spectrumDevices').textContent = devices.length
+      ? 'Erkannt · ' + devices.map(n => n.name + ' (' + n.ports.join(', ') + ')').join(' · ')
+      : receiver('central')?.error || 'Kein Meshstick an den verbundenen Messstellen erkannt.';
+    const channels = $('spectrumChannels');
+    channels.hidden = readonly();
+    if (!channels.hidden) {
+      channels.querySelector('span').textContent =
+        (state.config.messenger_enabled ? 'Messenger aktiv' : 'Messenger nur Vorschau') + ' · ' +
+        (state.config.enabled ? 'Alarm aktiv' : 'Alarm nur Vorschau');
+    }
+    $('spectrumDemo').hidden = !readonly();
+    $('spectrumAdd').hidden = readonly();
+    $('spectrumEmpty').hidden = view.bands.length > 0;
+    $('spectrumError').hidden = true;
+    for (const [id, card] of cards) {
+      if (!view.bands.some(b => b.id === id)) {
+        card.el.remove();
+        cards.delete(id);
+      }
+    }
+    view.bands.forEach(showBand);
+    if (dialog.open && !writing) {
+      showPorts();
+      validate();
+    }
+  }
+
+  async function load(change) {
+    if (!visible() || writing || (!change && reader)) return;
+    clearTimeout(timer);
+    reader?.abort();
+    const controller = new AbortController();
+    reader = controller;
+    writing = !!change;
+    const options = { headers: { 'X-Monitor': '1' }, mode: 'same-origin', redirect: 'error', signal: controller.signal };
+    $('spectrumRefresh').disabled = true;
+    if (change) {
+      options.method = 'POST';
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(change);
+      form.querySelector('fieldset').disabled = true;
+      $('bandClose').disabled = list.inert = $('spectrumAdd').disabled = true;
+    }
+    let delay = 2000;
+    const timeout = setTimeout(() => controller.abort(new Error('Die Zentrale antwortet nicht.')), 12000);
+    try {
+      const data = await request('/api/spectrum', options);
+      if (controller.signal.aborted) return;
+      if (change) {
+        dialog.close();
+        toast(change.action === 'reset' ? 'Referenz zurückgesetzt' : change.action === 'delete' ? 'Band gelöscht' : 'Band gespeichert');
+      }
+      show(data);
+      if (!view.bands.some(b => b.enabled)) delay = 5000;
+    } catch (error) {
+      if (reader !== controller) return;
+      delay = 5000;
+      const box = $(change && dialog.open ? 'bandError' : 'spectrumError');
+      box.textContent = change ? 'Änderung nicht bestätigt. ' + error.message :
+        'Messstand nicht abrufbar. Die Anzeige kann veraltet sein. ' + error.message;
+      box.hidden = false;
+      if (!change) $('spectrumCount').textContent = 'Stand unbekannt';
+    } finally {
+      clearTimeout(timeout);
+      if (controller === reader) {
+        writing = false;
+        reader = null;
+        form.querySelector('fieldset').disabled = false;
+        $('bandClose').disabled = list.inert = $('spectrumRefresh').disabled = false;
+        $('spectrumAdd').disabled = readonly();
+        if (visible()) timer = setTimeout(() => load(), delay);
+      }
+    }
+  }
+  function sync() {
+    clearTimeout(timer);
+    if (!visible()) {
+      if (page !== 'spectrum') dialog.close();
+      if (!writing) {
+        reader?.abort();
+        reader = null;
+      }
+      return;
+    }
+    cards.forEach(draw);
+    load();
+  }
+  $('spectrumRefresh').onclick = () => load();
+  document.addEventListener('visibilitychange', sync);
+  window.addEventListener('resize', () => { if (visible()) cards.forEach(draw); });
+  return { sync };
+
+})();
+
 const alarmFlow = {
   field: 'endpoint',
   enabled: 'enabled',
@@ -1720,6 +2159,7 @@ function render() {
       sources +
       (sources === 1 ? ' eingerichtete Quelle' : ' eingerichtete Quellen'),
     network: 'Zugänge einrichten, Prüfverfahren wählen und die Überwachung starten.',
+    spectrum: 'Empfangspegel und Belegung an der Zentrale und an gekoppelten Clients.',
     providers: 'Öffentliche Meldungen der Anbieter. Prüfe deinen eigenen Zugang bei Bedarf vor Ort.',
     learning: 'Prüfe die lokale KI und die Zugriffsmuster deiner Server.',
     events: 'Bis zu 300 Meldungen aus der letzten Stunde. Einträge öffnen für Details.',
@@ -1728,7 +2168,7 @@ function render() {
     groupalarm: 'Alarm-Flow, Messenger-Warnungen und lokale Alarmierung einrichten.',
   }[page];
   $('sendState').textContent = channels || 'Vorschau';
-  if (page === 'learning' || page === 'providers') return;
+  if (page === 'learning' || page === 'providers' || page === 'spectrum') return;
   if (page === 'incidents') return suggestIncidentHosts();
   if (page === 'rules') return renderRules();
   if (page === 'network') {

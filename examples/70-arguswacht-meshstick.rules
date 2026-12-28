@@ -1,0 +1,4 @@
+# Copyright (c) 2026 Smart PSA GmbH
+# SPDX-License-Identifier: MIT
+
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1a86", ATTR{idProduct}=="5512", GROUP="meshstick-usb", MODE="0660"

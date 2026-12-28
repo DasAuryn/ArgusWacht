@@ -157,6 +157,7 @@ function review(event) {
     byId('startHint').textContent = 'Die Zentrale startet mit den bisherigen Anmeldedaten. Du kannst anschließend Server hinzufügen und Alarmregeln festlegen.';
   } else {
     addRow('Zertifikat', byId('identity').files[0].name);
+    addRow('Funkmessung', byId('meshstick').checked ? 'Erlaubt' : 'Aus');
     addRow('Quellen', selectedSources().map(input => input.parentElement.textContent).join(', '));
     byId('startHint').textContent = 'Der Client startet direkt nach der Einrichtung. Diese Seite wird danach abgeschaltet. Die weitere Verwaltung erfolgt in der Zentrale.';
   }
@@ -193,6 +194,7 @@ async function save() {
   } else {
     form.set('server', byId('target').value);
     form.set('sources', selectedSources().map(input => input.value).join(','));
+    if (byId('meshstick').checked) form.set('meshstick', '1');
     form.set('identity', byId('identity').files[0]);
   }
   byId('confirm').disabled = byId('edit').disabled = true;

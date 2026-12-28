@@ -26,7 +26,7 @@ LABEL org.opencontainers.image.title="ArgusWacht" \
 # The Linux GPU worker needs glibc's dynamic loader. The ICD loader alone
 # does not grant access to any host device.
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates tzdata ocl-icd-libopencl1 \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates tzdata ocl-icd-libopencl1 libusb-1.0-0 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 arguswacht \
     && useradd --no-log-init --no-create-home --uid 10001 --gid 10001 --home-dir /var/lib/arguswacht --shell /usr/sbin/nologin arguswacht \

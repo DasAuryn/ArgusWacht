@@ -53,6 +53,7 @@ Die Größenangaben sind Startwerte. Die [vollständigen Anforderungen](docs/wik
 3. [Alarmregeln](docs/wiki/Alarmregeln.md) in der Vorschau prüfen. Bei Bedarf [GroupAlarm](docs/wiki/GroupAlarm.md) für Messenger und Alarm getrennt aktivieren.
 4. Optional ein [Android-Gerät oder iPhone per QR-Code koppeln](mobile/README.md). Die App kann kritische Alarme im WLAN empfangen, wenn GroupAlarm deren Annahme nicht bestätigt. Die iOS-Standardversion benötigt dafür die geöffnete App.
 5. Optional unter [Anbieterstatus](docs/wiki/Anbieterstatus.md) öffentliche Statusmeldungen für die genutzten Leitstellen- und Alarmierungsdienste einschalten.
+6. Unter [Funkspektrum](docs/wiki/Funkspektrum.md) eigene Bandpläne für Meshsticks an der Zentrale oder an Clients vorbereiten und Warnzeiten für Dauerbelegung oder auffällige Pegel festlegen.
 
 **Pilotbetrieb.** ArgusWacht liefert Hinweise zur Prüfung. Es sperrt keine Konten oder IP-Adressen. Ein auffälliges Ereignis allein beweist weder einen Angriff noch den Einsatz eines KI-Agenten.
 

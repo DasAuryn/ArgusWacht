@@ -33,6 +33,10 @@ Die folgenden Beispiele gelten bei unveränderten Vorgaben. Unter [GroupAlarm](G
 | Kritisch | Drei Fehlanmeldungen, erfolgreiche Anmeldung und anschließend eine privilegierte Aktion wie eine Rollenzuweisung | IT-Alarm |
 | Kritisch | Dieselbe verknüpfte Identität greift erfolgreich auf zwei weitere Server und anschließend auf Kubernetes-Secrets zu | IT-Alarm |
 
+## Funkspektrum
+
+Für jedes [Funkband](Funkspektrum.md) sind die Zeiten für Warnung und Alarm einzeln einstellbar. Bei anhaltender Auffälligkeit folgt in der Voreinstellung nach einer Minute eine Messenger-Nachricht und nach insgesamt fünf Minuten ein Alarm. Fehlen über 45 Sekunden lang vollständige Messungen, meldet die Zentrale den Messausfall separat per Messenger. Entwarnung und Rückkehr der Messung bleiben standardmäßig lokal.
+
 ## Öffentliche Statusseiten
 
 Für jede aktivierte Quelle unter [Anbieterstatus](Anbieterstatus.md) warnt die Zentrale einmal per Messenger. Bestätigt die Statusseite nach mindestens fünf Minuten die Störung, folgt ein kritischer Alarm. Wartung oder eine nicht auswertbare Antwort unterbrechen die Wartezeit. Die Entwarnung bleibt standardmäßig lokal. Alle drei Versandwege sowie die Wartezeit sind einstellbar. Über **Regeln je Anbieter festlegen** lässt sich eine einzelne Quelle abweichend konfigurieren, etwa [Alamos nur bei einem Ausfall](Anbieterstatus.md#beispiel-für-alamos).

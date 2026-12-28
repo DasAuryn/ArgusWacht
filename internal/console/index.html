@@ -26,6 +26,7 @@
           <a href="#overview" data-icon="grid">Übersicht</a>
           <a href="#network" data-icon="server">Server</a>
           <a href="#providers" data-icon="cloud">Anbieterstatus</a>
+          <a href="#spectrum" data-icon="radio">Funkspektrum</a>
           <a href="#learning" data-icon="learn">Lernen</a>
           <a href="#events" data-icon="log">Ereignisse</a>
           <a href="#incidents" data-icon="history">Sicherheitsvorfälle</a>
@@ -179,6 +180,80 @@
             <a class="textAction" href="#rules">globalen Alarmregeln</a> gelten für alle Anbieter ohne eigene Regeln.
             Für den Versand müssen die jeweiligen GroupAlarm-Flows aktiviert sein.</span>
         </div>
+      </section>
+      <section id="spectrum" hidden aria-labelledby="spectrumTitle">
+        <article class="card">
+          <div class="heading">
+            <h2 id="spectrumTitle" data-icon="radio">Frequenzbänder</h2>
+            <span class="minor" id="spectrumCount" role="status">Lade Messstellen …</span>
+            <div class="actions">
+              <button type="button" class="textAction" id="spectrumRefresh">Aktualisieren</button>
+              <button type="button" class="primary" id="spectrumAdd" disabled>+ Band hinzufügen</button>
+            </div>
+          </div>
+          <div class="spectrumIntro">
+            <div>Jedes aktive Band braucht einen eigenen Meshstick. Die Messung belegt den Empfangsteil.
+              Der Stick empfängt passiv und misst nur die Signalstärke.</div>
+            <div class="minor" id="spectrumDevices"></div>
+            <div class="minor" id="spectrumChannels" hidden>
+              <a class="textAction" href="#groupalarm">GroupAlarm</a> · <span></span> ·
+              <a class="textAction" href="#rules">Alarmregeln prüfen</a>
+            </div>
+            <details>
+              <summary>Wie wird das Spektrum ausgewertet?</summary>
+              <p><strong>Dauerbelegung</strong> prüft, ob der Pegel am selben Messpunkt über längere Zeit die Schwelle erreicht.</p>
+              <p><strong>Lernende Auswertung</strong> ermittelt aus 30 Durchläufen eine Referenz für die einzelnen Frequenzen.
+                Sie erkennt ungewöhnliche Pegelanstiege und das Ausbleiben erwarteter Träger. Die Referenz bleibt beim Neustart erhalten.</p>
+              <p>Bei TETRA misst der Stick bis zu drei auffällig starke Frequenzen zusätzlich nach und erfasst weiter das ganze Band.
+                Die Warnfrist beginnt beim ersten erkannten Treffer. Alle Nachmessungen zählen zum selben Durchlauf.</p>
+              <p>Die lokale KI vergleicht zusätzlich die Pegelmuster im Band. Warnung und Alarm hängen von der eingestellten
+                Auswertung und Dauer ab. Bei TETRA müssen Antenne und Empfänger für den gewählten Bereich geeignet sein.</p>
+              <p>Ein Messausfall bedeutet, dass keine aktuellen Messwerte vorliegen. Ein fehlender Träger ist ein Befund aus einer Messung.
+                Ein starker Pegel allein belegt keine absichtliche Störung (Jamming).</p>
+              <p>Der Wasserfall zeigt die letzten 60 im Browser empfangenen Messungen, die neueste oben.
+                Jede Zeile steht für einen Durchlauf. Die Zeitabstände können variieren.</p>
+            </details>
+          </div>
+          <div id="spectrumDemo" class="hint" hidden>Demo mit Beispieldaten. Änderungen sind gesperrt.</div>
+          <div id="spectrumError" class="hint error" role="alert" hidden></div>
+        </article>
+        <div id="spectrumEmpty" class="card empty" hidden>Noch kein Band eingerichtet. Du kannst einen Bandplan auch ohne angeschlossenen Stick speichern.</div>
+        <div id="spectrumBands"></div>
+        <template id="spectrumCard">
+          <article class="card">
+            <div class="heading">
+              <div><h2 class="bandName"></h2><div class="bandSource minor"></div></div>
+              <span class="bandStatus status"></span>
+            </div>
+            <div class="bandBody">
+              <div class="bandPlot" hidden>
+                <canvas role="img"></canvas>
+                <div class="bandLegend minor">
+                  <span class="bandThreshold"></span>
+                  <span>Wasserfall</span><span class="bandScale">−130 <i></i> −30 dBm</span>
+                </div>
+              </div>
+              <div class="bandDetails">
+                <strong class="bandReading"></strong>
+                <div class="bandReason"></div>
+                <dl>
+                  <div><dt>Frequenz</dt><dd class="bandFrequency"></dd></div>
+                  <div><dt>Pegel</dt><dd class="bandLevel"></dd></div>
+                  <div><dt>Belegung</dt><dd class="bandOccupancy"></dd></div>
+                  <div><dt>Durchlauf</dt><dd class="bandSweep"></dd></div>
+                </dl>
+                <div class="bandTime minor"></div>
+                <div class="bandPlan minor"></div>
+              </div>
+            </div>
+            <div class="actions bandActions">
+              <button type="button" class="textAction" data-band="edit">Bearbeiten</button>
+              <button type="button" class="textAction" data-band="toggle"></button>
+              <button type="button" class="textAction" data-band="reset">Referenz neu lernen</button>
+              <button type="button" class="danger" data-band="delete">Löschen</button>
+            </div>
+          </article>
+        </template>
       </section>
       <section id="learning" hidden>
         <article class="card" id="siteAI" aria-labelledby="aiHeading">
@@ -909,6 +984,66 @@
             <button type="button" class="textAction" id="discardServer">Abbrechen</button>
           </div>
         </div>
+      </form>
+    </dialog>
+    <dialog id="spectrumEditor" aria-labelledby="bandTitle">
+      <form id="bandForm" autocomplete="off">
+        <div class="heading">
+          <h2 id="bandTitle" data-icon="radio">Band hinzufügen</h2>
+          <button type="button" class="iconBtn" id="bandClose" data-icon="close" aria-label="Schließen"></button>
+        </div>
+        <fieldset class="inner">
+          <label>Name des Bands<input name="name" autofocus required maxlength="48" placeholder="z. B. Gerätehaus (Nord)" /></label>
+          <div class="bandFields">
+            <label>Messstelle<select name="node" required></select></label>
+            <label>USB-Port des Meshsticks
+              <input name="port" list="spectrumPorts" maxlength="64" placeholder="usb-1-2.4" spellcheck="false" aria-describedby="bandPortHelp" />
+            </label>
+            <datalist id="spectrumPorts"></datalist>
+          </div>
+          <div class="minor" id="bandPortHelp"></div>
+          <label>Bandplan
+            <select name="profile">
+              <option value="eu868">EU 868 · 863–870 MHz</option>
+              <option value="tetra">TETRA · Uplink und Downlink</option>
+              <option value="uplink">TETRA · Uplink</option>
+              <option value="downlink">TETRA · Downlink</option>
+              <option value="custom">Freie Wahl · 150–960 MHz</option>
+            </select>
+          </label>
+          <div class="bandFields" id="bandRange">
+            <label>Start in MHz<input name="start_hz" inputmode="decimal" aria-describedby="bandRangeHelp" required /></label>
+            <label>Ende in MHz<input name="end_hz" inputmode="decimal" aria-describedby="bandRangeHelp" required /></label>
+            <label>Schritt in kHz<input name="step_hz" inputmode="decimal" aria-describedby="bandRangeHelp" required /></label>
+          </div>
+          <div id="bandRangeHelp" class="minor" role="status"></div>
+          <div class="bandFields">
+            <label>Auswertung
+              <select name="mode">
+                <option value="busy">Dauerbelegung</option>
+                <option value="adaptive">Lernend</option>
+              </select>
+            </label>
+            <label>Schwelle in dBm<input type="number" name="threshold_dbm" min="-125" max="-10" step="any" required /></label>
+            <label id="bandDelta">Abweichung in dB<input type="number" name="delta_db" min="3" max="40" step="any" required /></label>
+          </div>
+          <div id="bandModeHelp" class="minor"></div>
+          <div class="bandFields">
+            <label>Warnung nach Sekunden<input type="number" name="warn_seconds" min="5" max="86400" required /></label>
+            <label>Alarm nach Sekunden<input type="number" name="alarm_seconds" min="6" max="604800" required /></label>
+          </div>
+          <div class="minor">Beide Fristen laufen ab Beginn der Auffälligkeit.</div>
+          <div class="sendSwitch">
+            <label for="bandEnabled">Messung einschalten</label>
+            <input id="bandEnabled" name="enabled" type="checkbox" class="switch" role="switch" aria-describedby="bandEnableHelp" />
+          </div>
+          <div class="minor" id="bandEnableHelp">Für die Messung einen eigenen Stick pro Band verwenden. Ohne Port kannst du das Band pausiert speichern.</div>
+          <div role="alert" id="bandError" hidden></div>
+          <div class="actions">
+            <button type="submit" class="primary">Band speichern</button>
+            <button type="button" class="textAction" id="bandCancel">Abbrechen</button>
+          </div>
+        </fieldset>
       </form>
     </dialog>
     <dialog id="detail">
