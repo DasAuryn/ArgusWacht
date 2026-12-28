@@ -21,6 +21,7 @@ import (
 	"feuerwache.local/monitor/internal/console"
 	"feuerwache.local/monitor/internal/control"
 	"feuerwache.local/monitor/internal/identity"
+	"feuerwache.local/monitor/internal/link"
 	"feuerwache.local/monitor/internal/spectrum"
 	"feuerwache.local/monitor/internal/updates"
 	"feuerwache.local/monitor/internal/users"
@@ -218,5 +219,69 @@ func TestInstalledWebHost(t *testing.T) {
 		if got := installedWebHost(tc.host, tc.port); got != tc.want {
 			t.Errorf("%s != %s", got, tc.want)
 		}
+	}
+}
+
+func TestDockerProvisionSourcePlan(t *testing.T) {
+	cfg, err := control.Open("", nil, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := identity.NewCollector("gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cfg.AcceptCollector(cfg.View().Revision, "gateway", "linux", []string{"native"}, cert.Leaf.Raw); err != nil {
+		t.Fatal(err)
+	}
+	disabled := []string{}
+	if err = cfg.Update(control.Patch{Revision: cfg.View().Revision, Disabled: &disabled}); err != nil {
+		t.Fatal(err)
+	}
+	host := cfg.Servers()[0]
+	if _, err = cfg.Configure(control.ServerChange{Revision: cfg.View().Revision, Server: host.Registration, Operation: "enable_source", Source: "docker"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	site := filepath.Join(root, "keys")
+	if err = identity.Provision(site, "127.0.0.1", nil); err != nil {
+		t.Fatal(err)
+	}
+	tc, err := identity.Server(filepath.Join(site, "server"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := updates.Open(root, cfg)
+	base, _ := link.Handler(t.Context(), cfg, nil, slog.New(slog.DiscardHandler), "")
+	srv := httptest.NewUnstartedServer(collectorRoutes(base, cfg, nil, hub))
+	srv.TLS = identity.Dynamic(tc, cfg.Certificates)
+	srv.StartTLS()
+	defer srv.Close()
+	clientTLS := &tls.Config{RootCAs: tc.ClientCAs, Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
+	web := &http.Client{Transport: &http.Transport{TLSClientConfig: clientTLS}}
+	defer web.CloseIdleConnections()
+	resp, err := web.Post(srv.URL+"/v1/updates/check", "application/json", strings.NewReader(`{"platform":"linux","arch":"amd64","version":"v0.1.0-rc.6","build":10,"status":"current"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatal(resp.StatusCode)
+	}
+	c, err := link.NewClient(srv.Listener.Addr().String(), "linux", "native", clientTLS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := c.SourcesWithDocker(t.Context(), "needs_permission")
+	if _, ok := plan["docker"]; err != nil || !ok || hub.View().Clients[0].Docker != "needs_permission" {
+		t.Fatal(plan, err, hub.View())
+	}
+	disabled = []string{"gateway/docker"}
+	if err = cfg.Update(control.Patch{Revision: cfg.View().Revision, Disabled: &disabled}); err != nil {
+		t.Fatal(err)
+	}
+	plan, err = c.Sources(t.Context())
+	if _, ok := plan["docker"]; err != nil || ok {
+		t.Fatal("paused source in plan", plan, err)
 	}
 }

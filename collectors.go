@@ -42,10 +42,10 @@ type localReader struct {
 }
 
 type collectorGroup struct {
-	dir, server, list, state string
-	cursor                   string
-	onPoll                   func()
-	meshstick                bool
+	root, dir, server, list, state string
+	cursor                         string
+	onPoll                         func()
+	meshstick                      bool
 }
 
 func (r localReader) stop() {
@@ -63,6 +63,14 @@ func (g collectorGroup) run(ctx context.Context, log *slog.Logger, ready func())
 	cert, err := identity.Client(g.dir)
 	if err != nil {
 		return err
+	}
+	var docker *dockerProvision
+	if runtime.GOOS == "linux" && g.root != "" {
+		docker = newDockerProvision(g.root, slices.Contains(allowed, "docker"))
+		if !docker.explicit {
+			// Reserve a reader, but require a local grant before enabling it.
+			allowed = append(allowed, "docker")
+		}
 	}
 	clients := make(map[string]*link.Client)
 	for _, kind := range allowed {
@@ -91,16 +99,26 @@ func (g collectorGroup) run(ctx context.Context, log *slog.Logger, ready func())
 		if g.onPoll != nil {
 			g.onPoll()
 		}
-		enabled, err := control.Sources(ctx)
+		status := ""
+		if docker != nil {
+			status = docker.status
+		}
+		enabled, err := control.SourcesWithDocker(ctx, status)
+		if docker != nil && err == nil {
+			_, want := enabled["docker"]
+			if !docker.apply(ctx, want, time.Now()) {
+				delete(enabled, "docker")
+			}
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			for kind, r := range readers {
-				if event.IsWeb(kind) {
+				if event.IsWeb(kind) || (kind == "docker" && docker != nil && !docker.explicit) {
 					r.stop()
 					delete(readers, kind)
-					log.Warn("Webprotokolle bis zur erneuten Freigabe pausiert", "source", kind)
+					log.Warn("Quelle bis zur erneuten Freigabe pausiert", "source", kind)
 				}
 			}
 			log.Warn("Quellenliste nicht erreichbar", "error", err)

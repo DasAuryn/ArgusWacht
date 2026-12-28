@@ -480,7 +480,7 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 				reject(w, 404, "Client-Updates nicht verfügbar")
 				return
 			}
-			clientUpdates(w, r, learning.Updates, log)
+			clientUpdates(w, r, learning.Updates, log, actor.Role == users.Owner || actor.Role == users.Admin)
 			return
 		}
 		if r.URL.Path == "/api/pairing" || r.URL.Path == "/api/pairing/events" {
@@ -663,8 +663,8 @@ func pairClient(w http.ResponseWriter, r *http.Request, hub *pairing.Hub, log *s
 	reply(w, 200, struct{}{})
 }
 
-func clientUpdates(w http.ResponseWriter, r *http.Request, hub *updates.Hub, log *slog.Logger) {
-	if !consoleRequest(r) {
+func clientUpdates(w http.ResponseWriter, r *http.Request, hub *updates.Hub, log *slog.Logger, mayRefresh bool) {
+	if !consoleRequest(r) || r.URL.RawQuery != "" {
 		reject(w, 403, "Anfrage nicht zugelassen")
 		return
 	}
@@ -676,8 +676,20 @@ func clientUpdates(w http.ResponseWriter, r *http.Request, hub *updates.Hub, log
 			return
 		}
 		var change updates.Change
-		if policy.DecodeJSON(raw, &change) != nil || change.Name == "" || change.Build <= 0 ||
-			(change.Operation != "approve" && change.Operation != "cancel") {
+		if policy.DecodeJSON(raw, &change) != nil {
+			reject(w, 400, "Ungültige Updateaktion")
+			return
+		}
+		if change.Operation == "refresh" {
+			if !mayRefresh {
+				reject(w, 403, "Keine Berechtigung für den Paketabruf")
+				return
+			}
+			if policy.DecodeJSON(raw, &struct{ Operation string }{}) != nil {
+				reject(w, 400, "Für den Paketabruf nur die Aktion angeben")
+				return
+			}
+		} else if change.Name == "" || change.Build <= 0 || (change.Operation != "approve" && change.Operation != "cancel") {
 			reject(w, 400, "Ungültige Updateaktion")
 			return
 		}

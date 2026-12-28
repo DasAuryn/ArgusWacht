@@ -472,6 +472,18 @@ button.line:hover,
 .sourceHelp p {
   margin-block: 6px;
 }
+.dockerGuide > div {
+  margin-top: 5px;
+}
+.sourceRow .dockerPermission code {
+  display: block;
+  width: fit-content;
+  padding: 6px 9px;
+  margin: 6px 0;
+  border-radius: 6px;
+  background: #eff4f9;
+  user-select: all;
+}
 .sourceRow:has(.error) .sourceMessage {
   color: var(--red);
 }

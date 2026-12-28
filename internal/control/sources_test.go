@@ -301,3 +301,31 @@ func TestCollectorDiscoveredSources(t *testing.T) {
 		t.Fatal("collector activation changed identity, switches or simulated a read")
 	}
 }
+
+func TestPairedLinuxDockerWithoutServiceInventory(t *testing.T) {
+	for _, platform := range []string{"linux", "windows"} {
+		t.Run(platform, func(t *testing.T) {
+			c := openServers(t, "", false)
+			const name = "gateway"
+			der := clientLeaf(t, name)
+			if err := c.AcceptCollector(c.View().Revision, name, platform, []string{"native"}, der); err != nil {
+				t.Fatal(err)
+			}
+			r := serverView(t, c, name).Registration
+			if sourceAction(c, r, "enable_source", "docker") == nil {
+				t.Fatal("disabled host accepted request")
+			}
+			disabledServers(t, c)
+			if sourceAction(c, r, "enable_source", "mqtt") == nil {
+				t.Fatal("unexpected permission for other readers")
+			}
+			err := sourceAction(c, r, "enable_source", "docker")
+			if (err == nil) != (platform == "linux") {
+				t.Fatal("wrong Docker platform check", err)
+			}
+			if host, ok := c.Collector(name, der); !ok || slices.Contains(host.Inputs(), "docker") != (platform == "linux") {
+				t.Fatal("unexpected source plan", host)
+			}
+		})
+	}
+}

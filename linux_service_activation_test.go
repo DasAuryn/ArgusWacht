@@ -23,7 +23,22 @@ func TestLinuxServiceActivation(t *testing.T) {
 		wantExit                            int
 		wantExport                          bool
 	}{
-		{"new client", "client", "native", "-NewAccount", "", 0, false},
+		{"new client", "client", "native", "-NewAccount", "tools", 0, false},
+		{"native without engine", "client", "native", "-NewAccount", "no-socket", 0, false},
+		{"enable existing native", "client", "native", "--enable-docker", "apt", 0, false},
+		{"enable existing legacy native", "client", "native", "--enable-docker", "legacy-tools", 0, false},
+		{"enable legacy with Docker templates", "client", "native,docker", "--enable-docker", "legacy-tools", 0, true},
+		{"enable legacy with running export", "client", "native,docker", "--enable-docker", "legacy-existing", 0, true},
+		{"repeat Docker setup", "client", "native", "--enable-docker", "existing", 0, false},
+		{"no engine at bootstrap", "client", "native", "--enable-docker", "no-socket", 1, false},
+		{"foreign export at bootstrap", "client", "native", "--enable-docker", "foreign-export", 1, false},
+		{"foreign watcher", "client", "native", "--enable-docker", "foreign-watcher", 1, false},
+		{"socket access", "client", "native", "--enable-docker", "socket-access", 1, false},
+		{"linked request", "client", "native", "--enable-docker", "request-link", 1, false},
+		{"foreign marker", "client", "native", "--enable-docker", "foreign-marker", 1, false},
+		{"client override at bootstrap", "client", "native", "--enable-docker", "drop-in", 1, false},
+		{"export override at bootstrap", "client", "native", "--enable-docker", "export-override", 1, false},
+		{"inactive path", "client", "native", "--enable-docker", "inactive-path", 1, false},
 		{"server", "server", "", "-ExistingAccount", "", 0, false},
 		{"existing legacy server", "server", "", "-NewAccount", "old-service", 1, false},
 		{"existing legacy client", "client", "native", "-NewAccount", "old-service", 1, false},
@@ -78,6 +93,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 			client := prefix + "-client.service"
 			server := prefix + "-server.service"
 			exporter := prefix + "-docker-events.service"
+			watcher := prefix + "-docker-events.path"
 			app := root + "/apps/" + prefix + "-" + tc.role
 			primary, identity := client, "identity"
 			if tc.role == "server" {
@@ -115,10 +131,10 @@ func TestLinuxServiceActivation(t *testing.T) {
 			if tc.scenario == "dnf" {
 				manager = "dnf"
 			}
-			for _, command := range []string{"id", "uname", "sudo", "getent", "nologin", "useradd", "runuser", "stat", "find", "chown", "chmod", "systemctl", "docker", "setpriv", "go", "install", "mv", "rm", manager} {
+			for _, command := range []string{"id", "uname", "sudo", "getent", "nologin", "useradd", "runuser", "stat", "realpath", "find", "chown", "chmod", "systemctl", "docker", "setpriv", "go", "install", "mv", "rm", manager} {
 				write(bin+"/"+command, activationMock)
 			}
-			if tc.scenario == "tools" {
+			if tc.scenario == "tools" || tc.scenario == "inactive" || tc.mode == "--enable-docker" && tc.scenario != "apt" {
 				for _, command := range []string{"getfacl", "setfacl", "logrotate"} {
 					write(bin+"/"+command, activationMock)
 				}
@@ -149,14 +165,30 @@ func TestLinuxServiceActivation(t *testing.T) {
 				legacy := strings.Replace(read(app+"/arguswacht.service"), "ArgusWacht Systemüberwachung", "Smart PSA Systemüberwachung", 1)
 				write(app+"/smart-psa.service", legacy)
 				if strings.Contains(tc.sources, "docker") {
-					write(app+"/"+exporter, "legacy exporter")
+					write(app+"/"+exporter, strings.Replace(string(dockerExport), "ArgusWacht Docker", "Smart PSA Docker", 1))
+					write(app+"/smart-psa-docker-logrotate", strings.ReplaceAll(string(dockerRotate), "arguswacht-docker", "smart-psa-docker"))
 				}
 			}
 			if tc.scenario == "old-service" || tc.scenario == "conflict" {
 				write(units+"/smart-psa-"+tc.role+".service", "old installation")
 			}
-			if strings.Contains(tc.sources, "docker") {
+			if tc.role == "client" {
 				write(app+"/setup-docker-export.sh", activationExporter)
+			}
+			if prefix == "smart-psa" || tc.mode == "--enable-docker" {
+				for _, file := range []string{"arguswacht-docker-events.service", "arguswacht-docker-logrotate"} {
+					if err := os.Remove(app + "/" + file); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.sources == "native" {
+					if err := os.Remove(app + "/setup-docker-export.sh"); err != nil {
+						t.Fatal(err)
+					}
+				} else if tc.mode == "--enable-docker" {
+					write(app+"/register-service.sh", "role='client'\nlogs='/var/log/smart-psa/docker.jsonl'\n")
+					write(app+"/setup-docker-export.sh", "exit 1\n")
+				}
 			}
 			rewrite := strings.NewReplacer(
 				"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "PATH="+bin,
@@ -166,7 +198,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 			)
 			script := read(app + "/register-service.sh")
 			tool, args := "/bin/sh", []string{app + "/register-service.sh", tc.mode}
-			existing := tc.mode == "--repair" || tc.mode == "--update-client"
+			existing := tc.mode == "--repair" || tc.mode == "--update-client" || tc.mode == "--enable-docker"
 			if existing {
 				script = registerLinux
 				if tc.mode == "--update-client" {
@@ -180,8 +212,33 @@ func TestLinuxServiceActivation(t *testing.T) {
 				}
 				write(units+"/"+primary, unit)
 				write(app+"/state/preserved", "history")
+				if tc.mode == "--enable-docker" {
+					if err := os.MkdirAll(root+"/internal/console", 0700); err != nil {
+						t.Fatal(err)
+					}
+					write(root+"/internal/console/arguswacht-docker-events.service", string(dockerExport))
+					write(root+"/examples/arguswacht-docker-logrotate", string(dockerRotate))
+					write(root+"/examples/setup-docker-export.sh", activationExporter)
+					write(app+"/state/docker.request", "do not execute or edit")
+					switch tc.scenario {
+					case "request-link":
+						if err := os.Remove(app + "/state/docker.request"); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.Symlink(app+"/monitor", app+"/state/docker.request"); err != nil {
+							t.Fatal(err)
+						}
+					case "foreign-watcher":
+						write(units+"/"+watcher, "foreign watcher")
+					case "foreign-marker":
+						write(app+"/docker-provision", "invalid\n")
+					}
+				}
 				if tc.scenario == "existing" || tc.scenario == "foreign-export" {
-					export := read(app + "/" + exporter)
+					export := string(dockerExport)
+					if tc.mode != "--enable-docker" || prefix == "smart-psa" {
+						export = read(app + "/" + exporter)
+					}
 					if tc.scenario == "foreign-export" {
 						export = "unrelated service"
 					}
@@ -265,8 +322,52 @@ func TestLinuxServiceActivation(t *testing.T) {
 				}
 				return
 			}
+			if tc.mode == "--enable-docker" {
+				if strings.Contains(calls, "restart ") || strings.Contains(calls, "enable --now "+client) ||
+					strings.Contains(calls, "enable --now "+exporter) != tc.wantExport || strings.Contains(calls, "go ") {
+					t.Fatalf("unexpected client action\n%s", calls)
+				}
+				if tc.wantExport && (read(app+"/setup-docker-export.sh") != "exit 1\n" ||
+					read(app+"/"+exporter) != read(units+"/"+exporter)) {
+					t.Fatal("legacy Docker templates replaced or mismatched")
+				}
+				if tc.scenario != "request-link" && read(app+"/state/docker.request") != "do not execute or edit" {
+					t.Fatal("request file changed")
+				}
+				if tc.scenario == "foreign-watcher" && read(units+"/"+watcher) != "foreign watcher" {
+					t.Fatal("foreign watcher overwritten")
+				}
+				if tc.scenario == "foreign-marker" {
+					if read(app+"/docker-provision") != "invalid\n" || strings.Contains(calls, "enable --now "+watcher) {
+						t.Fatal("foreign marker replaced or accepted")
+					}
+					return
+				}
+				if tc.wantExit != 0 {
+					if _, err := os.Lstat(app + "/docker-provision"); !os.IsNotExist(err) {
+						t.Fatal("failed activation published the marker")
+					}
+					return
+				}
+				if tc.scenario == "existing" {
+					retry := exec.CommandContext(t.Context(), tool, args...)
+					retry.Dir, retry.Env = root, cmd.Env
+					if out, err := retry.CombinedOutput(); err != nil || strings.Contains(read(root+"/calls"), "setup ") ||
+						strings.Count(read(root+"/calls"), "chmod 0644 docker-provision") != 1 {
+						t.Fatalf("repeated bootstrap changed existing data: %v\n%s", err, out)
+					}
+				}
+			}
+			if tc.wantExport || tc.mode == "--enable-docker" || tc.scenario == "tools" || tc.scenario == "inactive" {
+				watch := read(units + "/" + watcher)
+				if !strings.Contains(watch, "PathChanged="+app+"/state/docker.request\nUnit="+exporter+"\n") ||
+					strings.Contains(watch, "Exec") || !strings.Contains(calls, "enable --now "+watcher+"\nis-active --quiet "+watcher) ||
+					!strings.Contains(calls, "chmod 0644 docker-provision") || read(app+"/docker-provision") != "1\n" {
+					t.Fatalf("missing watcher or permission\n%s\n%s", watch, calls)
+				}
+			}
 			for _, unit := range []string{client, server, exporter} {
-				wantStart := unit == primary || unit == exporter && tc.wantExport
+				wantStart := unit == primary && tc.mode != "--enable-docker" || unit == exporter && tc.wantExport
 				start := strings.Index(calls, "enable --now "+unit)
 				active := strings.Index(calls, "is-active --quiet "+unit)
 				reload := strings.Index(calls, "daemon-reload")
@@ -434,11 +535,18 @@ case "$name" in
     rm) exit 0 ;; # The enclosing Go test removes the entire private directory.
     getent) [ "$*" = 'group systemd-journal' ] ;;
     stat)
+        if [ "$2" = %u:%a:%h ]; then echo 0:644:1; exit 0; fi
+        if [ "$2" = %u:%a ]; then echo 501:700; exit 0; fi
+        if [ "$2" = %u:%h ]; then echo 0:1; exit 0; fi
         if [ "$SCENARIO" = foreign ] && [ "$3" = state/users/users.sqlite ]; then echo 501; else echo 0; fi ;;
+    realpath) [ "$1" = -e ] && echo "$2" ;;
     find)
         if [ "$1" = state ]; then exec /usr/bin/find "$@"; fi
         exit 0 ;;
-    runuser) [ "$4" = test ] && [ "$5" = -r ] && [ -f "$6" ] ;;
+    runuser)
+        [ "$4" = test ] || exit 1
+        if [ "$5" = '!' ]; then [ "$6" = -w ] && [ "$7" = "$ROOT/docker.sock" ] && [ "$SCENARIO" != socket-access ]; exit; fi
+        [ "$5" = -r ] && [ -f "$6" ] ;;
     chown|chmod|useradd) echo "$name $*" >>"$ROOT/calls" ;;
     apt-get|dnf)
         echo "$name $*" >>"$ROOT/calls"
@@ -455,10 +563,10 @@ case "$name" in
                 [ "$SCENARIO" != inactive ] ;;
             "show -p LoadState --value "*) echo not-found ;;
             "show -p FragmentPath --value "*) echo "$ROOT/units/$5" ;;
-            "show -p DropInPaths --value "*) if [ "$SCENARIO" = drop-in ]; then echo custom.conf; fi ;;
+            "show -p DropInPaths --value "*) if [ "$SCENARIO" = drop-in ] || [ "$SCENARIO/$5" = export-override/$PREFIX-docker-events.service ]; then echo custom.conf; fi ;;
             daemon-reload) exit 0 ;;
             "enable --now "*) [ -f "$ROOT/units/$3" ] ;;
-            "is-active --quiet "*) [ "$SCENARIO/$3" != export-inactive/$PREFIX-docker-events.service ] ;;
+            "is-active --quiet "*) [ "$SCENARIO/$3" != export-inactive/$PREFIX-docker-events.service ] && [ "$SCENARIO/$3" != inactive-path/$PREFIX-docker-events.path ] ;;
             *) exit 1 ;;
         esac ;;
     *) exit 1 ;;
@@ -468,7 +576,10 @@ esac
 const activationExporter = `#!/bin/sh
 set -eu
 echo "setup $*" >>"$ROOT/calls"
-[ "$1" = svc_test ] && [ -f "$ROOT/packages" ] || exit 1
+{ [ "$1" = svc_test ] || [ "$1" = "$PREFIX-client" ]; } && [ -f "$ROOT/packages" ] || exit 1
+if [ "$#" = 2 ]; then
+    [ "$2" = "$PREFIX" ] && grep -Fq "try-restart $PREFIX-docker-events.service" "$PREFIX-docker-logrotate" || exit 1
+fi
 [ "$SCENARIO" != skip ] || exit 0
 sed -n p "$PREFIX-docker-events.service" >"$ROOT/units/$PREFIX-docker-events.service"
 : >"$ROOT/logs/smart-psa/docker.jsonl"

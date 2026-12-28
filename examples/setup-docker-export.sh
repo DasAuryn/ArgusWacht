@@ -21,15 +21,21 @@ directory() { trusted "$1"; [ -d "$1" ] || fail "Verzeichnis fehlt ($1)."; }
 as_reader() { /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs /usr/bin/test "$@"; }
 
 [ "$(id -u)" = 0 ] || fail 'Die Vorbereitung des Docker-Exports benötigt root.'
-[ "$#" = 1 ] || fail 'Dienstkonto als einziges Argument angeben.'
+[ "$#" = 1 ] || [ "$#" = 2 ] || fail 'Dienstkonto angeben.'
 account=$1
 case "$account" in ''|[!a-z_]*|*[!a-z0-9_.-]*) fail 'Ungültiges Dienstkonto.' ;; esac
+prefix=${2:-arguswacht}
+case "$prefix" in
+    arguswacht) other=smart-psa ;;
+    smart-psa) other=arguswacht ;;
+    *) fail 'Unbekannter Docker-Dienst.' ;;
+esac
 
 logs=/var/log/smart-psa
 file=$logs/docker.jsonl
-unit=arguswacht-docker-events.service
+unit=$prefix-docker-events.service
 target=/etc/systemd/system/$unit
-rotation=/etc/logrotate.d/arguswacht-docker
+rotation=/etc/logrotate.d/$prefix-docker
 for dir in / /usr /usr/bin; do directory "$dir"; done
 absent /usr/bin/docker && skip 'Docker-CLI fehlt unter /usr/bin/docker. Kein Export eingerichtet.'
 for dir in /var /var/log; do directory "$dir"; done
@@ -68,17 +74,17 @@ as_reader -x /var/log || fail 'Das Dienstkonto muss /var/log betreten können.'
 if as_reader -w "$socket"; then fail 'Das gewählte Konto kann bereits auf Docker zugreifen. Ein separates Lesekonto verwenden.'; fi
 
 directory .
-for src in "./$unit" ./arguswacht-docker-logrotate; do
+for src in "./$unit" "./$prefix-docker-logrotate"; do
     trusted "$src"
     [ -f "$src" ] && [ -s "$src" ] && [ "$(stat -c %h "$src")" = 1 ] || fail "Vorlage prüfen ($src)."
 done
 for dir in /etc /etc/systemd /etc/systemd/system /etc/logrotate.d; do directory "$dir"; done
 for path in "$target" "$target.d" "$rotation" "$rotation-logrotate" "$file".* \
-    /etc/systemd/system/smart-psa-docker-events.service /etc/systemd/system/smart-psa-docker-events.service.d \
-    /etc/logrotate.d/smart-psa-docker /etc/logrotate.d/smart-psa-docker-logrotate; do
+    "/etc/systemd/system/$other-docker-events.service" "/etc/systemd/system/$other-docker-events.service.d" \
+    "/etc/logrotate.d/$other-docker" "/etc/logrotate.d/$other-docker-logrotate"; do
     absent "$path" || fail "Bestehende Datei oder Konfiguration prüfen ($path)."
 done
-for service in "$unit" smart-psa-docker-events.service; do
+for service in "$unit" "$other-docker-events.service"; do
     state=$(/usr/bin/systemctl --system show --property=LoadState --value "$service" 2>/dev/null || true)
     [ "$state" = not-found ] || fail "Dienst bereits vorhanden oder systemd nicht erreichbar ($service)."
 done
@@ -138,7 +144,7 @@ awk -v file="$file" -v acl="$acl" '
     }
     { print }
     END { if (create != 1 || post != 1) exit 1 }
-' ./arguswacht-docker-logrotate >"$rottmp" || fail 'Vorlage für die Protokollrotation prüfen.'
+' "./$prefix-docker-logrotate" >"$rottmp" || fail 'Vorlage für die Protokollrotation prüfen.'
 chmod 0644 "$unittmp" "$rottmp"
 ln -T "$unittmp" "$target"
 ln -T "$rottmp" "$rotation"

@@ -11,12 +11,17 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 # The installer substitutes constants from the validated role and source list.
 role='@ROLE@'
 journal='@JOURNAL@'
+docker='@DOCKER@'
 logs='@LOGFILES@'
 [ "$(id -u)" -eq 0 ] || fail "Zum Einrichten des Dienstes sind root-Rechte erforderlich."
 mode=${1:-}
 prefix=arguswacht
 description='ArgusWacht Systemüberwachung'
-if [ "$mode" = --repair ] || [ "$mode" = --update-client ]; then
+if [ "$mode" = --enable-docker ]; then
+    [ "$#" = 1 ] || fail '--enable-docker allein aufrufen.'
+    source_dir=$(CDPATH='' cd -P "$(dirname "$0")" && pwd)
+fi
+if [ "$mode" = --repair ] || [ "$mode" = --update-client ] || [ "$mode" = --enable-docker ]; then
     role=client
     logs=''
     # Keep an existing client's identity, account and service name in place.
@@ -48,7 +53,16 @@ trusted_file() {
     [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = 0 ] &&
         [ -z "$(find "$1" -maxdepth 0 -perm /022 -print)" ]
 }
-if [ "$mode" = --repair ] || [ "$mode" = --update-client ]; then
+check_unit() {
+    service=$1
+    fragment=$(systemctl show -p FragmentPath --value "$service") || return 1
+    overrides=$(systemctl show -p DropInPaths --value "$service") || return 1
+    if [ "$fragment" != "/etc/systemd/system/$service" ] || [ -n "$overrides" ]; then
+        printf 'Abweichende Unit oder systemd-Erweiterungen für %s prüfen.\n' "$service" >&2
+        return 1
+    fi
+}
+if [ "$mode" = --repair ] || [ "$mode" = --update-client ] || [ "$mode" = --enable-docker ]; then
     for path in monitor "$template" "$unit"; do
         trusted_file "$path" || fail "Registrierte Installation prüfen ($path)."
     done
@@ -64,6 +78,13 @@ if [ "$mode" = --repair ] || [ "$mode" = --update-client ]; then
     fi
     uid=$(id -u "$account") || fail 'Dienstkonto nicht gefunden.'
     [ "$uid" -gt 0 ] || fail 'Der Dienst darf nicht als root laufen.'
+    check_unit "$name.service" || fail 'Registrierte Client-Unit prüfen.'
+    # Older installers only shipped the helper for a selected Docker source.
+    docker=no
+    if trusted_file setup-docker-export.sh && trusted_file register-service.sh &&
+        ! grep -Fxq "docker='no'" register-service.sh; then
+        docker=yes
+    fi
     if [ "$mode" = --update-client ]; then
         [ "$#" -eq 2 ] && [ -f "$2" ] && [ -x "$2" ] && [ ! -L "$2" ] ||
             fail 'Neu gebautes Clientprogramm fehlt.'
@@ -184,11 +205,76 @@ install_tools() (
 )
 
 exporter=$prefix-docker-events.service
+watcher=$prefix-docker-events.path
+watch_unit=/etc/systemd/system/$watcher
 export_unit=/etc/systemd/system/$exporter
 export_log=/var/log/smart-psa/docker.jsonl
 export_state=none
 prepare=no
 need_acl=no
+templates=.
+if [ "$mode" = --enable-docker ]; then
+    trusted_file /usr/bin/docker && [ -x /usr/bin/docker ] && [ -S /var/run/docker.sock ] &&
+        [ ! -L /var/run/docker.sock ] && [ "$(stat -c %u /var/run/docker.sock)" = 0 ] ||
+        fail 'Lokale Docker Engine und /usr/bin/docker prüfen. Der Client bleibt unverändert.'
+    # Stage only fixed templates from the explicitly invoked checkout. Never
+    # execute scripts supplied via the client-writable state directory.
+    templates=$(mktemp -d "$PWD/.docker-templates.XXXXXXXX")
+    trap 'rm -rf -- "$templates"' EXIT
+    for src in "$source_dir/setup-docker-export.sh" "$source_dir/arguswacht-docker-logrotate" \
+        "$source_dir/../internal/console/arguswacht-docker-events.service"; do
+        [ -f "$src" ] && [ ! -L "$src" ] && [ -s "$src" ] || fail 'Vollständiges ArgusWacht-Quellverzeichnis verwenden.'
+    done
+    sed -n p "$source_dir/setup-docker-export.sh" >"$templates/setup-docker-export.sh"
+    sed "s/arguswacht-docker-events.service/$exporter/g" "$source_dir/arguswacht-docker-logrotate" >"$templates/$prefix-docker-logrotate"
+    label=ArgusWacht
+    if [ "$prefix" = smart-psa ]; then label='Smart PSA'; fi
+    sed "s/Description=ArgusWacht Docker/Description=$label Docker/" \
+        "$source_dir/../internal/console/arguswacht-docker-events.service" >"$templates/$exporter"
+fi
+
+prepare_export() (
+    cd "$templates" || exit 1
+    trusted_file setup-docker-export.sh || exit 1
+    if [ "$mode" = --enable-docker ]; then
+        /bin/sh ./setup-docker-export.sh "$account" "$prefix"
+    else
+        /bin/sh ./setup-docker-export.sh "$account"
+    fi
+)
+
+# The request is a trigger only. No privileged command reads its contents.
+render_watcher() {
+    printf '%s\n' '[Unit]' 'Description=ArgusWacht Docker export activation' '' \
+        '[Path]' "PathChanged=$PWD/state/docker.request" "Unit=$exporter" '' \
+        '[Install]' 'WantedBy=multi-user.target'
+}
+
+valid_marker() {
+    trusted_file docker-provision && [ "$(stat -c %u:%a:%h docker-provision)" = 0:644:1 ] &&
+        printf '1\n' | cmp -s - docker-provision
+}
+
+prepare_watcher() {
+    [ "$(stat -c %u:%a state)" = "$uid:700" ] || return 1
+    [ ! -L state/docker.request ] && { [ ! -e state/docker.request ] || [ -f state/docker.request ]; } || return 1
+    [ ! -L docker-provision ] && { [ ! -e docker-provision ] || valid_marker; } || return 1
+    if [ -e "$watch_unit" ] || [ -L "$watch_unit" ]; then
+        trusted_file "$watch_unit" && render_watcher | cmp -s - "$watch_unit"
+    else
+        [ "$(systemctl show -p LoadState --value "$watcher")" = not-found ] &&
+            [ ! -e "$watch_unit.d" ] && [ ! -L "$watch_unit.d" ] &&
+            (set -C; render_watcher > "$watch_unit") && chmod 0644 "$watch_unit"
+    fi
+}
+
+mark_provisioned() {
+    if [ ! -e docker-provision ]; then
+        (set -C; printf '1\n' > docker-provision) && chmod 0644 docker-provision || return 1
+    fi
+    valid_marker
+}
+
 if [ "$role" = client ]; then
     if [ "$mode" = -NewAccount ]; then
         for path in $logs; do
@@ -198,7 +284,7 @@ if [ "$role" = client ]; then
             fi
         done
     fi
-    if [ -f setup-docker-export.sh ] && [ ! -e "$export_log" ] && [ ! -L "$export_log" ] &&
+    if [ -f "$templates/setup-docker-export.sh" ] && [ ! -e "$export_log" ] && [ ! -L "$export_log" ] &&
         [ -x /usr/bin/docker ] && [ -S /var/run/docker.sock ]; then
         prepare=yes
     fi
@@ -208,8 +294,7 @@ if [ "$role" = client ]; then
     if [ "$prepare" = yes ]; then
         # The previous installer also ships this helper. Suppress its old
         # manual start instructions and validate what was actually installed.
-        if ! trusted_file setup-docker-export.sh || ! /bin/sh ./setup-docker-export.sh "$account" >/dev/null ||
-            [ ! -f "$export_log" ]; then
+        if ! prepare_export >/dev/null || [ ! -f "$export_log" ]; then
             export_state=failed
         fi
     fi
@@ -222,12 +307,14 @@ if [ "$role" = client ]; then
             printf 'Leserechte für %s manuell prüfen · %s\n' "$account" "$path" >&2
         fi
     done
-    if [ -f setup-docker-export.sh ] && [ -f "$export_log" ] && [ ! -L "$export_log" ]; then
-        if trusted_file "$export_unit" && trusted_file "./$exporter" && cmp -s "./$exporter" "$export_unit"; then
-            if runuser -u "$account" -- test -r "$export_log"; then
+    if [ -f "$templates/setup-docker-export.sh" ] && trusted_file "$export_log"; then
+        if trusted_file "$export_unit" && trusted_file "$templates/$exporter" && cmp -s "$templates/$exporter" "$export_unit"; then
+            if [ "$(realpath -e "$export_log")" = "$export_log" ] && [ "$(stat -c %u:%h "$export_log")" = 0:1 ] &&
+                runuser -u "$account" -- test -r "$export_log" &&
+                runuser -u "$account" -- test ! -w /var/run/docker.sock && prepare_watcher; then
                 export_state=activate
             else
-                printf 'Docker-Export für %s nicht lesbar. Dateirechte prüfen.\n' "$account" >&2
+                printf 'Docker-Export für %s, Dateirechte und Pfadüberwachung prüfen.\n' "$account" >&2
                 export_state=failed
             fi
         elif [ "$prepare" = yes ]; then
@@ -237,16 +324,6 @@ if [ "$role" = client ]; then
         fi
     fi
 fi
-
-check_unit() {
-    service=$1
-    fragment=$(systemctl show -p FragmentPath --value "$service") || return 1
-    overrides=$(systemctl show -p DropInPaths --value "$service") || return 1
-    if [ "$fragment" != "/etc/systemd/system/$service" ] || [ -n "$overrides" ]; then
-        printf 'Abweichende Unit oder systemd-Erweiterungen für %s prüfen.\n' "$service" >&2
-        return 1
-    fi
-}
 
 activate_unit() {
     check_unit "$1" || return 1
@@ -277,8 +354,18 @@ update_client() {
 }
 
 systemctl daemon-reload || fail 'systemd konnte die Dienstdateien nicht neu laden.'
-if [ "$export_state" = activate ] && ! activate_unit "$exporter"; then
-    export_state=failed
+if [ "$export_state" = activate ]; then
+    if ! check_unit "$exporter" || ! activate_unit "$watcher" || ! mark_provisioned; then
+        export_state=failed
+    elif [ "$docker" = yes ]; then
+        if ! activate_unit "$exporter"; then export_state=failed; fi
+    else
+        printf '%s\n' 'Docker-Export für die Freigabe in der Zentrale vorbereitet. Das Dienstkonto erhält keine Docker-Rechte.'
+    fi
+fi
+if [ "$mode" = --enable-docker ]; then
+    [ "$export_state" = activate ] || fail 'Docker-Export nicht vorbereitet. Dienstdateien und Zugriffsrechte prüfen.'
+    exit 0
 fi
 if [ "$mode" = --update-client ]; then
     update_client

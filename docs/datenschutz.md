@@ -16,7 +16,7 @@ Grundlagen sind insbesondere Art. 5, 6, 12–22, 25, 28, 30, 32 und 35 der [DSGV
 
 ## Automatische Versionsprüfung
 
-Nativ installierte Zentralen mit [Server-Updates](wiki/Updates.md) rufen beim Start und alle sechs Stunden öffentliche Release-Informationen von GitHub ab. Die Prüfung lässt sich auch im Browser anstoßen. Dabei sieht GitHub die öffentliche Quell-IP, den Zeitpunkt und den Programmtyp. Bei neueren Versionen enthält der Abruf der signierten Metadaten auch die Zielversion, das Betriebssystem und die Prozessorarchitektur. Der Abruf überträgt keine überwachten Ereignisse, Konten oder Clientlisten. Das Programm selbst wird erst nach Freigabe heruntergeladen.
+Nativ installierte Zentralen mit [Server-Updates](wiki/Updates.md) rufen beim Start und alle sechs Stunden öffentliche Release-Informationen von GitHub ab. Die Prüfung lässt sich auch im Browser anstoßen. Dabei sieht GitHub die öffentliche Quell-IP, den Zeitpunkt und den Programmtyp. Bei neueren Versionen enthält der Abruf der signierten Metadaten auch die Zielversion, das Betriebssystem und die Prozessorarchitektur. Der Abruf überträgt keine überwachten Ereignisse, Konten oder Clientlisten. Die Zentrale lädt das Serverprogramm erst nach Freigabe herunter. Für [Client-Updates](#client-updates) ruft sie die Programme vor der Freigabe ab.
 
 ## Daten je Quelle begrenzen
 
@@ -39,6 +39,10 @@ Nach dem Nummernvergleich und beiden Bestätigungen speichert die Zentrale die R
 ### Client-Updates
 
 Ein nativer Client mit [Updatefunktion](wiki/Rollout.md#client-updates-über-die-zentrale) meldet der gekoppelten Zentrale Plattform, Prozessorarchitektur, Version, Build und den Stand der Installation. Auch bei pausierter Protokollüberwachung fragt ein laufender Client nach Freigaben. Die Zentrale ordnet die Meldung über das Clientzertifikat zu und hält den letzten Kontakt und offene Freigaben im Arbeitsspeicher. Das Verwaltungsprotokoll enthält bei Freigabe und Rücknahme die technische Server-ID und die Build-Nummer. Der Anzeigename bleibt in der lokalen Verwaltung.
+
+Ab `v0.1.0-rc.6` lädt die Zentrale bei Bedarf das signierte Programm zur eigenen Version und zur gemeldeten Plattform von GitHub. Die Clients verbinden sich dafür ausschließlich mit der Zentrale. GitHub sieht die öffentliche Quell-IP der Zentrale und die Abrufzeit. Der angeforderte Dateipfad enthält die Zielversion, das Betriebssystem und die Prozessorarchitektur. Die Zentrale übermittelt dabei keine individuellen Versionsmeldungen, Rechnernamen, Clientzertifikate oder Protokollinhalte.
+
+Die Zentrale speichert geprüfte Programme und signierte Metadaten unter `state/official-client-updates/`. Erst nach Freigabe durch den Inhaber oder einen Administrator erhält der ausgewählte Client das Programm. Existiert beim Start der Zentrale `state/updates`, entfällt der automatische Abruf für Clients. Dann gilt die [lokale Paketverteilung](wiki/Rollout.md#eigene-client-pakete).
 
 ### Lokaler App-Empfang
 

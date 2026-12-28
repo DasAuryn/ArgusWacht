@@ -16,7 +16,7 @@ Unter **Server → Server-Updates** sehen Inhaber und Administratoren die laufen
 
 Das Dienstkonto braucht Schreib- und Ausführungsrechte in `state/server-updates/`. Das installierte Basisprogramm startet die signierte Version aus diesem Ordner. Beim Startfehler versucht es die vorherige geprüfte Version und anschließend das Basisprogramm. Dabei werden keine Datenbanken zurückgesetzt. Für eine vollständige Wiederherstellung ist die [eigene Sicherung](Rollout.md#update-und-rückkehr-zur-vorherigen-version) erforderlich.
 
-Die Prüfung benötigt [ausgehendes HTTPS zu GitHub](Anforderungen.md#erforderliche-verbindungen). Bei fehlendem Internetzugang läuft die Überwachung weiter. Die Server-Freigabe ändert keine Client-Pakete und erteilt keine Freigabe für Clients.
+Die Prüfung benötigt [ausgehendes HTTPS zu GitHub](Anforderungen.md#erforderliche-verbindungen). Bei fehlendem Internetzugang läuft die Überwachung weiter. Nach einem Versionswechsel kann die Zentrale passende Programme für [Client-Updates](#client-aktualisieren) abrufen. Für jeden Client ist eine eigene Freigabe erforderlich.
 
 ## Wenn der Bereich Server-Updates fehlt
 
@@ -104,6 +104,21 @@ sudo systemctl start arguswacht-server.service
 
 ## Client aktualisieren
 
-1. Die [signierten Client-Pakete vorbereiten](Rollout.md#schritt-1--zentrale-und-pakete-vorbereiten). `--update-server` aktualisiert ausschließlich die Linux-Zentrale. Die Bereitstellung der Pakete erfolgt separat.
-2. Nur bei einem älteren Linux-Client ohne zentralen Updater einmal auf dem **Client** im Projektordner `git pull --ff-only` und danach `./install.sh --update-client` ausführen. Der Clientdienst wird dabei kurz neu gestartet. [Voraussetzungen und andere Plattformen](Rollout.md#schritt-2--ältere-clients-einmalig-nachrüsten).
-3. In der Zentrale **Server → Client-Updates** öffnen, den Stand prüfen und das Update zunächst für einen Testrechner freigeben. Die neue Version und den erneuten Kontakt kontrollieren. [Freigabe und Rückmeldung](Rollout.md#schritt-3--update-freigeben).
+Ab `v0.1.0-rc.6` lädt die Zentrale die signierten Programme für gekoppelte Linux- und Windows-Clients automatisch von GitHub, sofern ihr keine [eigene Paketquelle](Rollout.md#eigene-client-pakete) verwendet. Die Installation gebt ihr als Inhaber oder Administrator für jeden Rechner einzeln frei.
+
+1. **Server → Client-Updates** öffnen. Beim Client die Plattform, die Architektur und unter **Installiert** die gemeldete Version prüfen. Sobald die Zentrale die erste Versionsmeldung für diese Plattform erhält, prüft sie ihren lokalen Speicher und lädt bei Bedarf das Programm zur **laufenden Version der Zentrale**.
+2. **Stand prüfen** wählen. Bei **Update verfügbar** den Zielrechner, die neue Version und den Build kontrollieren. Zuerst für einen Testrechner **Update freigeben** wählen und bestätigen. Der Client fragt etwa alle 30 Sekunden bei der Zentrale nach. Er benötigt keinen eigenen Internetzugang.
+3. Der Programmwechsel unterbricht die Überwachung dieses Rechners kurz. Danach **Stand prüfen** wählen und unter **Server → Einrichten** den erneuten Kontakt und die erwarteten Quellen kontrollieren. Dann die weiteren Rechner [einzeln freigeben](Rollout.md#schritt-3--update-freigeben).
+
+**Beispiel für `v0.1.0-rc.3`.** Meldet der Client diese Version bereits, ist seine Updatefunktion aktiv. Läuft die Zentrale beispielsweise mit `v0.1.0-rc.6`, könnt ihr das geprüfte Paket für `v0.1.0-rc.6` direkt freigeben. Die Zwischenversionen entfallen. Läuft auch die Zentrale noch mit `rc.3`, zuerst [die Zentrale aktualisieren](#wenn-der-bereich-server-updates-fehlt).
+
+### Wenn kein Update angeboten wird
+
+| Beobachtung | Nächster Schritt |
+| --- | --- |
+| **Version fehlt** | Kopplung, Dienst und Verbindung prüfen. Nur bei einem Client ohne Updatefunktion diese [einmalig vor Ort nachrüsten](Rollout.md#schritt-2--ältere-clients-einmalig-nachrüsten). |
+| **Aktuell** | Die Zentrale bietet offiziell nur eine höhere Versionsnummer mit neuerem Build an. Für eine neuere Zielversion zuerst die Zentrale aktualisieren. |
+| **Paket nicht verfügbar** | [HTTPS-Zugang zu GitHub](Anforderungen.md#erforderliche-verbindungen) und das [Release](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases) zur laufenden Version prüfen. Mit **Stand prüfen** den Abruf erneut anstoßen. Die Zentrale wiederholt fehlgeschlagene Abrufe alle 15 Minuten. |
+| **Lokales Paket fehlt** | Im [lokalen Paketordner](Rollout.md#eigene-client-pakete) die Dateien für diese Plattform und ihre Signatur prüfen. |
+| **Paketquelle ungültig** | Version der Zentrale und Signaturschlüssel prüfen. Existiert `state/updates` auf der Zentrale, verhindert auch ein leerer oder fehlerhafter Ordner den automatischen Abruf. |
+| **Fehlgeschlagen** oder **Zurückgesetzt** | Dienstprotokoll des Clients prüfen. Ein erneuter Installationsversuch erfordert einen neueren Build. |

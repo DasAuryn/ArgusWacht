@@ -348,9 +348,12 @@ func TestInstallationServiceSources(t *testing.T) {
 		}
 		for _, file := range []string{"setup-docker-export.sh", "arguswacht-docker-events.service", "arguswacht-docker-logrotate"} {
 			_, err := os.Stat(filepath.Join(dir, file))
-			if (err == nil) != tc.docker {
+			if (err == nil) != (tc.role == "client") {
 				t.Errorf("%s unexpected for %v", file, tc)
 			}
+		}
+		if bytes.Contains(script, []byte("@DOCKER@")) || bytes.Contains(script, []byte("docker='yes'")) != tc.docker {
+			t.Errorf("incorrect Docker source selection for %v", tc)
 		}
 	}
 }

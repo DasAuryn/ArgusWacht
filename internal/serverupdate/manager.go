@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,13 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"feuerwache.local/monitor/internal/releasefeed"
 	"feuerwache.local/monitor/internal/updates"
-)
-
-const (
-	repository = "Smart-PSA-GmbH/ArgusWacht"
-	feedURL    = "https://api.github.com/repos/" + repository + "/releases?per_page=30"
-	assetBase  = "https://github.com/" + repository + "/releases/download/"
 )
 
 var busy = errors.New("Es läuft bereits eine Prüfung oder ein Server-Update")
@@ -33,7 +27,7 @@ type Manager struct {
 	cancel     context.CancelFunc
 	stopServer func()
 	dir        string
-	web        *http.Client
+	web        *releasefeed.Client
 	mu         sync.Mutex
 	workers    sync.WaitGroup
 	status     Status
@@ -50,21 +44,8 @@ func Open(parent context.Context, root, current string, stopServer func()) (*Man
 	}
 	ctx, cancel := context.WithCancel(parent)
 	m := &Manager{ctx: ctx, cancel: cancel, dir: dir, stopServer: stopServer,
-		web: &http.Client{Timeout: 3 * time.Minute, CheckRedirect: githubRedirect, Transport: &http.Transport{
-			Proxy: http.ProxyFromEnvironment, DisableCompression: true, TLSHandshakeTimeout: 10 * time.Second,
-			ResponseHeaderTimeout: 20 * time.Second, IdleConnTimeout: 30 * time.Second,
-		}}, status: Status{Current: current}}
+		web: releasefeed.NewClient(), status: Status{Current: current}}
 	return m, nil
-}
-
-func githubRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) < 4 && req.URL.Scheme == "https" && req.URL.User == nil {
-		switch req.URL.Host {
-		case "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
-			return nil
-		}
-	}
-	return http.ErrUseLastResponse
 }
 
 func (m *Manager) Start() {
@@ -158,40 +139,10 @@ func (m *Manager) Approve(version string) error {
 
 func assetName() string { return "arguswacht-server-" + runtime.GOOS + "-" + runtime.GOARCH }
 
-func (m *Manager) get(ctx context.Context, url string, limit int64) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "ArgusWacht-Server-Update")
-	resp, err := m.web.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK || resp.ContentLength > limit {
-		resp.Body.Close()
-		return nil, invalidRelease
-	}
-	return resp.Body, nil
-}
-
-func (m *Manager) metadata(ctx context.Context, url string, limit int64) ([]byte, error) {
-	body, err := m.get(ctx, url, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer body.Close()
-	data, err := io.ReadAll(io.LimitReader(body, limit+1))
-	if err != nil || int64(len(data)) > limit {
-		return nil, invalidRelease
-	}
-	return data, nil
-}
-
 // Select by version rather than GitHub publication time. Stable installations
 // stay on the stable channel. Only fixed GitHub URLs are ever requested.
 func (m *Manager) lookup(ctx context.Context, current string) (Release, error) {
-	data, err := m.metadata(ctx, feedURL, 4<<20)
+	data, err := m.web.Metadata(ctx, releasefeed.FeedURL, 4<<20)
 	if err != nil {
 		return Release{}, err
 	}
@@ -220,7 +171,7 @@ func (m *Manager) lookup(ctx context.Context, current string) (Release, error) {
 }
 
 func (m *Manager) manifest(ctx context.Context, version string) (Release, error) {
-	data, err := m.metadata(ctx, assetBase+version+"/"+assetName()+".json", 4096)
+	data, err := m.web.Metadata(ctx, releasefeed.AssetBase+version+"/"+assetName()+".json", 4096)
 	if err != nil {
 		return Release{}, err
 	}
@@ -241,7 +192,7 @@ func (m *Manager) stage(r Release) error {
 	if err != nil || !bytes.Equal(confirmed.Signature, r.Signature) {
 		return invalidRelease
 	}
-	body, err := m.get(ctx, assetBase+r.Version+"/"+assetName(), r.Size)
+	body, err := m.web.Get(ctx, releasefeed.AssetBase+r.Version+"/"+assetName(), r.Size)
 	if err != nil {
 		return err
 	}

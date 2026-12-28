@@ -46,6 +46,19 @@ uninstall_client() {
     fragment=$(systemctl show -p FragmentPath --value "$service_name")
     overrides=$(systemctl show -p DropInPaths --value "$service_name")
     [[ $fragment == "$unit" && -z $overrides ]] || fail 'Abweichende systemd-Konfiguration. Bitte manuell prüfen.'
+    local watcher="$prefix-docker-events.path" watch_file="" watch_unit="/etc/systemd/system/$prefix-docker-events.path"
+    if [[ -e "$watch_unit" || -L "$watch_unit" ]]; then
+        if [[ ! -f "$watch_unit" || -L "$watch_unit" ]] ||
+            ! grep -Fxq "PathChanged=$dir/state/docker.request" "$watch_unit" ||
+            ! grep -Fxq "Unit=$prefix-docker-events.service" "$watch_unit"; then
+            fail 'Abweichende Docker-Pfadüberwachung. Bitte manuell prüfen.'
+        fi
+        fragment=$(systemctl show -p FragmentPath --value "$watcher")
+        overrides=$(systemctl show -p DropInPaths --value "$watcher")
+        [[ $fragment == "$watch_unit" && -z $overrides ]] || fail 'Abweichende Docker-Pfadüberwachung. Bitte manuell prüfen.'
+        watch_file=$watch_unit
+        printf 'Die Pfadüberwachung %s wird ebenfalls entfernt und gesichert.\n' "$watcher"
+    fi
 
     printf '%s\n' 'Vorher die Überwachung dieses Rechners in der Zentrale ausschalten, damit kein Ausfall gemeldet wird.' \
         "Der Dienst $service_name wird gestoppt und entfernt. Die Dienstdatei und $dir werden gesichert." \
@@ -57,9 +70,13 @@ uninstall_client() {
     esac
 
     as_admin systemctl disable --now "$service_name" || fail 'Dienst konnte nicht deaktiviert werden. Dateien unverändert.'
+    if [[ -n "$watch_file" ]]; then
+        as_admin systemctl disable --now "$watcher" || fail 'Pfadüberwachung konnte nicht deaktiviert werden. Client ist gestoppt.'
+    fi
     backup=$(as_admin mktemp -d "$dir-backup.XXXXXXXX")
     printf 'Geschützte Sicherung unter %s\n' "$backup"
     as_admin mv -- "$unit" "$backup/"
+    if [[ -n "$watch_file" ]]; then as_admin mv -- "$watch_file" "$backup/"; fi
     as_admin systemctl daemon-reload
     if [[ -d "$dir" ]]; then as_admin mv -- "$dir" "$backup/"; fi
     printf 'Clientdienst entfernt. Bei Neuinstallation „2 Bestehendes Dienstkonto“ wählen und %s angeben.\n' "$account"
@@ -72,6 +89,7 @@ case ${1:-} in
         cat <<'HELP'
 ./install.sh [--no-service] [Optionen für monitor install]
 ./install.sh --repair
+./install.sh --enable-docker
 ./install.sh --update-client
 ./install.sh --update-server [-web-ip PRIVATE_LAN_IP]
 ./install.sh --update-central PROGRAMMORDNER
@@ -90,6 +108,8 @@ case ${1:-} in
   --no-service     Im Benutzerkonto ohne Dienst und ohne sudo installieren.
   --repair         Registrierten Linux-Client im Standardordner unter /opt
                    samt gewähltem Docker-Export ohne neue Kopplung aktivieren.
+  --enable-docker  Lokalen Docker-Export für die Freigabe in der Zentrale
+                   vorbereiten. Der systemd-Client läuft dabei weiter.
   --update-client  Bestehenden systemd-Client einmalig für zentrale Updates
                    nachrüsten. Der Dienst wird kurz neu gestartet.
   --update-server  Programm der Linux-Zentrale unter /opt sichern und ersetzen.
@@ -121,11 +141,11 @@ HELP
     --update-client)
         (( $# == 1 )) && [[ $(uname -s) == Linux ]] || fail '--update-client allein auf Linux verwenden.'
         update=client ;;
-    --repair)
-        (( $# == 1 )) || fail '--repair allein aufrufen.'
-        [[ $(uname -s) == Linux ]] || fail 'Die Reparatur unterstützt Linux mit systemd.'
+    --repair|--enable-docker)
+        (( $# == 1 )) || fail "$1 allein aufrufen."
+        [[ $(uname -s) == Linux ]] || fail "$1 erfordert Linux mit systemd."
         source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-        as_admin /bin/sh "$source_dir/examples/register-service.sh" --repair
+        as_admin /bin/sh "$source_dir/examples/register-service.sh" "$1"
         exit 0 ;;
     --uninstall)
         (( $# == 1 )) || fail '--uninstall allein aufrufen.'

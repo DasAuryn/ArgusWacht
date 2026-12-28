@@ -65,7 +65,7 @@ echo "$backup"
 	write(t, bin+"/mv", `#!/bin/sh
 read -r backup < "$HOME/backup" || exit 1
 [ "$1" = -- ] && [ "$3" = "$backup/" ] || exit 1
-case "$2" in "$UNIT"|"$CLIENT") exec "$BIN/real/mv" "$2" "$backup/" ;; *) exit 1 ;; esac
+case "$2" in "$UNIT"|"$CLIENT"|"$WATCHER") exec "$BIN/real/mv" "$2" "$backup/" ;; *) exit 1 ;; esac
 `)
 	write(t, bin+"/systemctl", `#!/bin/sh
 echo "$*" >> "$HOME/calls"
@@ -73,6 +73,9 @@ case "$*" in
     "show -p FragmentPath --value ${UNIT##*/}") echo "$UNIT" ;;
     "show -p DropInPaths --value ${UNIT##*/}") echo "$DROPINS" ;;
     "disable --now ${UNIT##*/}") [ "$STOP" != fail ] ;;
+    "show -p FragmentPath --value ${WATCHER##*/}") echo "$WATCHER" ;;
+    "show -p DropInPaths --value ${WATCHER##*/}") echo ;;
+    "disable --now ${WATCHER##*/}") [ -f "$WATCHER" ] ;;
     "daemon-reload") [ ! -e "$UNIT" ] && [ -f "$CLIENT/monitor" ] ;;
     *) exit 1 ;;
 esac
@@ -95,6 +98,8 @@ ExecStart="/opt/arguswacht-client/monitor" start
 		{"drop-in", unit, "j", "", "override.conf", true, false},
 		{"stop failed", unit, "j", "fail", "", true, false},
 		{"confirmed", unit, "ja", "", "", false, true},
+		{"with watcher", unit, "ja", "", "", false, true},
+		{"foreign watcher", unit, "ja", "", "", true, false},
 		{"legacy", unit, "ja", "", "", false, true},
 		{"conflicting installations", unit, "ja", "", "", true, false},
 	} {
@@ -108,6 +113,15 @@ ExecStart="/opt/arguswacht-client/monitor" start
 			client := root + "/opt/" + prefix + "-client"
 			units := root + "/etc/systemd/system"
 			service := units + "/" + prefix + "-client.service"
+			watch := units + "/" + prefix + "-docker-events.path"
+			withWatcher := tc.name == "legacy" || tc.name == "with watcher" || tc.name == "foreign watcher"
+			if withWatcher {
+				target := client
+				if tc.name == "foreign watcher" {
+					target = "/foreign"
+				}
+				write(t, watch, "[Path]\nPathChanged="+target+"/state/docker.request\nUnit="+prefix+"-docker-events.service\n")
+			}
 			wantUnit := strings.ReplaceAll(tc.unit, "/opt/", root+"/opt/")
 			write(t, root+"/calls", "")
 			write(t, units+"/"+prefix+"-docker-events.service", "export")
@@ -119,6 +133,9 @@ ExecStart="/opt/arguswacht-client/monitor" start
 				write(t, service, wantUnit)
 			}
 			files := []string{"monitor", "installation.json", prefix + ".service", "private/identity/key.pem"}
+			if withWatcher {
+				files = append(files, "docker-provision", "state/docker.request")
+			}
 			for _, name := range files {
 				write(t, client+"/"+name, name)
 			}
@@ -135,7 +152,7 @@ ExecStart="/opt/arguswacht-client/monitor" start
 				cmd := exec.Command(bin+"/install.sh", "--uninstall")
 				cmd.Dir = root
 				cmd.Env = []string{"PATH=" + bin, "BIN=" + bin, "HOME=" + root, "CLIENT=" + client, "UNIT=" + service,
-					"STOP=" + tc.stop, "DROPINS=" + tc.dropIns}
+					"STOP=" + tc.stop, "DROPINS=" + tc.dropIns, "WATCHER=" + watch}
 				cmd.Stdin = strings.NewReader(tc.answer + "\n")
 				if out, err := cmd.CombinedOutput(); (err != nil) != wantErr {
 					t.Fatalf("unexpected result (%v)\n%s\n%s", err, out, read(root+"/calls"))
@@ -145,6 +162,7 @@ ExecStart="/opt/arguswacht-client/monitor" start
 			calls := read(root + "/calls")
 			if tc.unit == "" && calls != "" ||
 				strings.Contains(calls, "disable --now "+prefix+"-client.service") != (tc.removed || tc.stop == "fail") ||
+				strings.Contains(calls, "disable --now "+prefix+"-docker-events.path") != (tc.removed && withWatcher) ||
 				strings.Contains(calls, "daemon-reload") != tc.removed {
 				t.Fatalf("unexpected systemctl calls: %q", calls)
 			}
@@ -166,6 +184,11 @@ ExecStart="/opt/arguswacht-client/monitor" start
 				}
 				client = backups[0] + "/" + prefix + "-client"
 				service = backups[0] + "/" + prefix + "-client.service"
+				if withWatcher {
+					if _, err := os.Lstat(watch); !os.IsNotExist(err) || !strings.Contains(read(backups[0]+"/"+filepath.Base(watch)), "PathChanged=") {
+						t.Fatal("watcher not backed up")
+					}
+				}
 			}
 			for _, name := range files {
 				if read(client+"/"+name) != name {

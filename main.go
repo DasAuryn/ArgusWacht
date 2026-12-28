@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -498,6 +499,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		servers[0].Handler, contact = link.HandlerWithHost(ctx, cfg, m.Process, log, status, outages.Contact, m.SourceStatus)
 		if collectorAddress != "" && learning.Users != nil {
 			learning.Updates = updates.Open(state, cfg)
+			learning.Updates.StartOfficial(ctx, strings.TrimSpace(versionFile))
 			if installed != nil {
 				learning.ServerUpdates = installed.updater
 			}
@@ -681,6 +683,13 @@ func collectorRoutes(base http.Handler, cfg *control.Control, radio *spectrum.Mo
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/v1/updates/", hub)
+	mux.HandleFunc("GET /v1/linux/sources", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.TLS != nil && len(r.TLS.VerifiedChains) > 0 && len(r.TLS.VerifiedChains[0]) > 0 {
+			leaf := r.TLS.VerifiedChains[0][0]
+			hub.ObserveDocker(leaf.Subject.CommonName, leaf.Raw, r.Header.Get(link.DockerStatusHeader))
+		}
+		base.ServeHTTP(w, r)
+	})
 	mux.Handle("/", base)
 	return mux
 }
