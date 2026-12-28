@@ -10,6 +10,7 @@
 - [Docker Compose](../docker.md)
 - [Server und Client installieren](Installation.md)
 - [Updates](Updates.md)
+- [Linux-Dienste auf ArgusWacht umstellen](Linux-Migration.md)
 - [Rollout und Testpakete](Rollout.md)
 - [Benutzer und Passwörter](Benutzer.md)
 - [Server hinzufügen](Server.md)

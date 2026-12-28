@@ -7,7 +7,7 @@ Ein Release-Kandidat (RC) dient der Abnahme auf den vorgesehenen Geräten. Zunä
 
 ## Veröffentlichung über GitHub
 
-Nach dem Merge in `main` liest die Action **Publish signed server and client release** die Datei [VERSION](../../VERSION). Für eine neue Veröffentlichung die Nummer im selben Pull Request erhöhen, etwa von `v0.1.0-rc.5` auf `v0.1.0-rc.6` oder zur stabilen Version `v0.1.0`. Ein vorhandener Tag bleibt unverändert. Bei einem Fehler das Protokoll prüfen und die Action für den betroffenen Stand erneut starten, sofern der Tag noch frei ist.
+Nach dem Merge in `main` liest die Action **Publish signed server and client release** die Datei [VERSION](../../VERSION). Für eine neue Veröffentlichung die Nummer im selben Pull Request erhöhen, etwa von `v0.1.0-rc.6` auf `v0.1.0-rc.7` oder zur stabilen Version `v0.1.0`. Ein vorhandener Tag bleibt unverändert. Bei einem Fehler das Protokoll prüfen und die Action für den betroffenen Stand erneut starten, sofern der Tag noch frei ist.
 
 Die Action prüft den Quellcode und veröffentlicht native Archive, die Compose-Vorlage, Prüfsummen, ein Manifest, fünf signierte Serverprogramme und drei signierte Clientprogramme unter [Releases](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases). Versionen mit `-rc.N` erscheinen als Vorabversion. Für die manuelle Installation das Archiv der eigenen Plattform wählen. Die Dateien `arguswacht-server-…` und die gleichnamigen JSON-Dateien nutzt die [Webverwaltung der Zentrale](Updates.md#zentrale-über-die-weboberfläche-aktualisieren). Docker-Images und mobile Apps haben eigene Build-Schritte.
 
@@ -134,7 +134,7 @@ Den vollständigen Paketordner samt `publisher.pub` und den drei JSON-Dateien ge
 
 ### Schritt 2 · Ältere Clients einmalig nachrüsten
 
-Bei einer Versionsmeldung wie `v0.1.0-rc.3` ist die Updatefunktion bereits aktiv. Steht bei einem älteren Client **Version fehlt**, zuerst Dienst und Verbindung prüfen. Unter Linux erkennt das Skript anhand des registrierten Dienstes den Standardordner `/opt/arguswacht-client` oder bei älteren Installationen `/opt/smart-psa-client`. Auf diesem Client den Quellstand aktualisieren und im Projektordner ausführen.
+Bei einer Versionsmeldung wie `v0.1.0-rc.3` ist die Updatefunktion bereits aktiv. Steht bei einem älteren Client **Version fehlt**, zuerst Dienst und Verbindung prüfen. Unter Linux erkennt das Skript anhand des registrierten Dienstes den Standardordner `/opt/arguswacht-client` oder den [bisherigen Ordner](Linux-Migration.md#bisherige-namen). Auf diesem Client den Quellstand aktualisieren und im Projektordner ausführen.
 
 ```sh
 ./install.sh --update-client

@@ -16,8 +16,8 @@ Die Überwachung ändert keine Webserver-Konfiguration und braucht keinen neuen 
 
 | Quelle | Linux | Windows |
 | --- | --- | --- |
-| `nginx` | `/var/log/nginx/` | `C:\ProgramData\SmartPSA\nginx\` |
-| `apache` | `/var/log/apache2/` | `C:\ProgramData\SmartPSA\apache\` |
+| `nginx` | `/var/log/nginx/` | `C:\ProgramData\ArgusWacht\nginx\` |
+| `apache` | `/var/log/apache2/` | `C:\ProgramData\ArgusWacht\apache\` |
 
 Bei anderen Pfaden, etwa `/var/log/httpd/`, die passenden Ausgaben an den festen Lesepfaden bereitstellen. Container benötigen einen Dateiexport oder ein passendes Volume auf dem Host. Reine Ausgaben an stdout und stderr reichen nicht. Die Webleser benötigen keinen Docker-Socket. Die separate Docker-Quelle kann bei Start, Neustart und Fortsetzung typischer Containernamen wie `nginx`, `httpd` oder `portal-nginx-1` eine Quelle vorschlagen. Diese Hinweise verfallen nach spätestens 24 Stunden. Bereits laufende Container ohne neues Ereignis lassen sich manuell auswählen.
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,8 +17,8 @@ import (
 
 const exampleLogMounts = `26 21 0:80 / / ro,relatime - overlay overlay rw
 27 26 8:16 /logs /var/log ro,relatime - ext4 /dev/x ro
-28 27 8:16 /exports /var/log/smart-psa ro,nosuid,relatime - ext4 /dev/x rw
-29 27 8:16 /events /var/log/smart-psa/keycloak.jsonl rw,relatime - ext4 /dev/x rw
+28 27 8:16 /exports /var/log/arguswacht ro,nosuid,relatime - ext4 /dev/x rw
+29 27 8:16 /events /var/log/arguswacht/keycloak.jsonl rw,relatime - ext4 /dev/x rw
 30 27 8:16 /web /var/log/nginx ro,relatime - ext4 /dev/x ro
 31 27 8:16 /broker /var/log/mosquitto/mosquitto.log ro - ext4 /dev/x rw
 32 27 8:16 /bans /var/log/fail2ban.log rw - ext4 /dev/x ro`
@@ -44,6 +45,30 @@ func TestContainerClientMountPolicy(t *testing.T) {
 	}
 	if mountedSource("docker", logMounts(""), nil) {
 		t.Error("a missing mount table must not imply consent to read logs")
+	}
+}
+
+func TestContainerLegacyMountSelection(t *testing.T) {
+	old := logMounts(strings.ReplaceAll(exampleLogMounts, "/var/log/arguswacht", "/var/log/smart-psa"))
+	for _, kind := range []string{"docker", "kubernetes", "json"} {
+		if !legacyMount(kind, old) || !mountedSource(kind, old, func(file string) bool {
+			return strings.HasPrefix(file, "/var/log/smart-psa/")
+		}) {
+			t.Fatalf("missing legacy mount for %s", kind)
+		}
+	}
+	if mountedSource("keycloak", old, nil) {
+		t.Fatal("accepted nested writable legacy mount")
+	}
+	old["/var/log/arguswacht"] = true
+	if legacyMount("docker", old) || mountedSource("docker", old, func(file string) bool {
+		return file == "/var/log/smart-psa/docker.jsonl"
+	}) {
+		t.Fatal("unreadable current mount fell back to the legacy mount")
+	}
+	old["/var/log/arguswacht/docker.jsonl"] = false
+	if mountedSource("docker", old, nil) {
+		t.Fatal("writable current mount fell back to the legacy mount")
 	}
 }
 

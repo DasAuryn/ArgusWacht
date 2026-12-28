@@ -46,6 +46,7 @@ type collectorGroup struct {
 	cursor                         string
 	onPoll                         func()
 	meshstick                      bool
+	mounts                         map[string]bool
 }
 
 func (r localReader) stop() {
@@ -136,7 +137,9 @@ func (g collectorGroup) run(ctx context.Context, log *slog.Logger, ready func())
 					continue
 				}
 				watch := source.LocalService(kind)
-				if kind == "native" {
+				if g.mounts != nil {
+					watch = source.MountedService(kind, legacyMount(kind, g.mounts))
+				} else if kind == "native" {
 					watch = source.WatchLinux
 					if runtime.GOOS == "windows" {
 						watch = source.WatchWindows

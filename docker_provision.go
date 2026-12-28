@@ -32,7 +32,10 @@ func newDockerProvision(root string, explicit bool) *dockerProvision {
 			return err == nil && fi.Mode()&os.ModeSocket != 0
 		},
 		readable: func() bool {
-			path := source.LocalServicePath("linux", "docker")
+			path, err := source.ResolveLocalServicePath("linux", "docker")
+			if err != nil {
+				return false
+			}
 			info, err := os.Lstat(path)
 			if err != nil || !info.Mode().IsRegular() {
 				return false

@@ -22,7 +22,7 @@ Für einen neuen Client **2 Client** wählen und die Adresse der Zentrale eingeb
 
 Für einen bereits angelegten Client kann der Administrator in der Zentrale unter **Server → Einrichten → Kopplung starten** eine Kopplungsadresse erstellen. Im Terminal **Client** wählen, die Adresse einfügen, Quellen, Dienstkonto und Ordner auswählen. Nur bei gleicher achtstelliger Nummer auf beiden Geräten in der Zentrale bestätigen. Die Überwachung anschließend in der Zentrale freigeben.
 
-Die folgenden Namen und Standardordner gelten für Neuinstallationen mit dem korrigierten Installer. Bestehende Installationen behalten ihre bisherigen Dienstnamen und Ordner.
+Die folgenden Namen und Standardordner gelten für Neuinstallationen. Bestehende Installationen behalten beim Update ihre bisherigen Dienstnamen und Ordner.
 
 | System | Dienst | Standardordner |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Die folgenden Namen und Standardordner gelten für Neuinstallationen mit dem kor
 
 Unter Linux startet der Installer den Dienst, richtet den automatischen Start ein und prüft seinen Status. Das gilt auch für die Dienstinstallation aus dem Quellcode mit `./install.sh`. Nach erfolgreicher Einrichtung direkt die Webverwaltung öffnen. Ein weiterer Start mit `./monitor` entfällt. Bei einer Zentrale mit Standardpfad lässt sich der Einrichtungscode auf dem Server mit `sudo cat /opt/arguswacht-server/private/admin-password.txt` anzeigen.
 
-Bei ausgewählter Docker-Quelle und laufender Docker Engine richtet der Linux-Installer bei Bedarf `arguswacht-docker-events.service` ein und installiert fehlende Hilfspakete über APT oder DNF. Meldungen zum Export getrennt vom Clientstatus prüfen. Unter Windows und macOS den angezeigten Startbefehl verwenden.
+Bei laufender Docker Engine bereitet der Linux-Installer `arguswacht-docker-events.service` vor und installiert fehlende Hilfspakete über APT oder DNF. Bei ausgewählter Docker-Quelle startet der Export sofort. Andernfalls könnt ihr Docker später unter **Server → Einrichten** einschalten. Meldungen zum Export getrennt vom Clientstatus prüfen. Unter Windows und macOS den angezeigten Startbefehl verwenden.
 
 ## Webverwaltung vom Arbeitsplatz aus
 
@@ -48,7 +48,7 @@ Das Terminal geöffnet lassen und am Arbeitsplatz [http://127.0.0.1:18787/](http
 
 ## Aktualisieren und zurückkehren
 
-Für eine Zentrale als Linux-Systemdienst die [Anleitung zur Aktualisierung des Dienstes](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki/Updates) verwenden.
+Für eine Zentrale als Linux-Systemdienst die [Anleitung zur Aktualisierung des Dienstes](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki/Updates) verwenden. Nach dem Update der Zentrale und der Clients auf mindestens `v0.1.0-rc.7` könnt ihr ältere [Linux-Dienstnamen und Installationsordner auf ArgusWacht umstellen](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki/Linux-Migration). Die freiwillige Umstellung erfolgt im Wartungsfenster auf jedem betroffenen Rechner einzeln.
 
 Bei Updates bleiben selbst gewählte Passwörter erhalten. Gibt es nur das Inhaberkonto mit dem unveränderten automatisch erzeugten Erstpasswort, dient dieses als einmaliger Einrichtungscode. Die Konten liegen unter `state/users/`.
 

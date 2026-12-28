@@ -1,9 +1,9 @@
 {
-  "format": "smart-psa-event-transformer-v1",
+  "format": "arguswacht-event-transformer-v1",
   "copyright": "Copyright (c) 2026 Smart PSA GmbH",
   "license": "SPDX-License-Identifier: MIT",
   "architecture": {
-    "name": "Smart PSA Event Transformer",
+    "name": "ArgusWacht Event Transformer",
     "layers": 1,
     "window": 16,
     "width": 24,
@@ -6387,5 +6387,5 @@
       ]
     }
   ],
-  "checksum_sha256": "9e1043f95b6388cf0f0abc9c08715842d5963caeba3599517b054a7842d40402"
+  "checksum_sha256": "db0aad16c77d58a24d2d027a33f30c001eba0daa192f5d181f6f65218e77892f"
 }

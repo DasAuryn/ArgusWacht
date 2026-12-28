@@ -20,10 +20,10 @@ func TestRemoteLogTailAndRead(t *testing.T) {
 		{"linux", "fail2ban", "/var/log/fail2ban.log", failPrefix + "Ban 192.0.2.7", "ban"},
 		{"windows", "ipban", `C:\IPBan\logfile.txt`, ipPrefix + "Banning ip address: 192.0.2.7, reason: failed", "ban"},
 		{"linux", "mqtt", "/var/log/mosquitto/mosquitto.log", mqttStamp + mqttLogin, "connect"},
-		{"windows", "mqtt", `C:\ProgramData\SmartPSA\mosquitto.log`, mqttStamp + mqttLogin, "connect"},
-		{"linux", "docker", "/var/log/smart-psa/docker.jsonl", `{"Type":"container","Action":"exec_start: secret","Actor":{"ID":"container-id","Attributes":{"name":"api"}},"time":1767225600}`, "exec_start"},
-		{"windows", "keycloak", `C:\ProgramData\SmartPSA\keycloak.jsonl`, `{"time":1767225600000,"type":"LOGIN","userId":"reader","realmId":"test"}`, "login"},
-		{"linux", "kubernetes", "/var/log/smart-psa/kubernetes.jsonl", kubeExec, "get"},
+		{"windows", "mqtt", `C:\ProgramData\ArgusWacht\mosquitto.log`, mqttStamp + mqttLogin, "connect"},
+		{"linux", "docker", "/var/log/arguswacht/docker.jsonl", `{"Type":"container","Action":"exec_start: secret","Actor":{"ID":"container-id","Attributes":{"name":"api"}},"time":1767225600}`, "exec_start"},
+		{"windows", "keycloak", `C:\ProgramData\ArgusWacht\keycloak.jsonl`, `{"time":1767225600000,"type":"LOGIN","userId":"reader","realmId":"test"}`, "login"},
+		{"linux", "kubernetes", "/var/log/arguswacht/kubernetes.jsonl", kubeExec, "get"},
 	} {
 		t.Run(tc.platform+"-"+tc.kind, func(t *testing.T) {
 			var reader RemoteLog
@@ -131,6 +131,66 @@ func TestRemoteLogValidation(t *testing.T) {
 		if !errors.Is(err, tc.want) || strings.Contains(err.Error(), "secret") {
 			t.Fatalf("unexpected error %v", err)
 		}
+	}
+}
+
+func TestLegacyWindowsWebRoot(t *testing.T) {
+	const primary = `C:\ProgramData\ArgusWacht\nginx\`
+	const old = `C:\ProgramData\SmartPSA\nginx\`
+	var r RemoteLog
+	var cursor string
+	want := []string{primary + "access.log", old + "access.log", old + "error.log"}
+	_, err := r.Poll(t.Context(), "windows", "nginx", "", func(_ context.Context, cmd string) ([]byte, error) {
+		if len(want) == 0 || !strings.Contains(cmd, want[0]+"'") || strings.Contains(cmd, "::Exists(") ||
+			!strings.Contains(cmd, "FileNotFoundException") || !strings.Contains(cmd, "DirectoryNotFoundException") {
+			t.Fatal("unexpected or ambiguous remote file check")
+		}
+		want = want[1:]
+		if len(want) == 2 {
+			return []byte("missing\r\n"), nil
+		}
+		return []byte("size 0\r\n"), nil
+	}, func(next string, rec *event.Record) error {
+		if cursor != "" || rec != nil {
+			t.Fatal("duplicate initial checkpoint or unexpected record")
+		}
+		cursor = next
+		return nil
+	})
+	if err != nil || cursor == "" || len(want) != 0 || r.LogPath("windows", "nginx", true) != old+"error.log" {
+		t.Fatalf("legacy web export not selected: %v", err)
+	}
+}
+
+func TestLegacyRemoteRotation(t *testing.T) {
+	const current = "/var/log/arguswacht/docker.jsonl"
+	const old = "/var/log/smart-psa/docker.jsonl"
+	const first = "earlier\n"
+	const row = `{"Type":"container","Action":"start","Actor":{"ID":"test"},"time":1767225600}` + "\n"
+	cursor := banCursor("docker", 0, []byte(first))
+	var r RemoteLog
+	calls, records := 0, 0
+	more, err := r.Poll(t.Context(), "linux", "docker", cursor, func(_ context.Context, cmd string) ([]byte, error) {
+		calls++
+		switch {
+		case calls == 1 && strings.Contains(cmd, current+"'"):
+			return []byte("missing\n"), nil
+		case calls == 2 && strings.Contains(cmd, old+"'"):
+			return []byte("size 0\n"), nil
+		case calls == 3 && strings.Contains(cmd, old+".1'"):
+			return []byte(fmt.Sprintf("size %d\n%s", len(first+row), first+row)), nil
+		}
+		t.Fatal("crossed export directories during rotation")
+		return nil, nil
+	}, func(next string, rec *event.Record) error {
+		cursor = next
+		if rec != nil {
+			records++
+		}
+		return nil
+	})
+	if err != nil || !more || calls != 3 || records != 1 || cursor != banCursor("docker", 0, nil) {
+		t.Fatalf("legacy rotation: %d calls, %d records, %v", calls, records, err)
 	}
 }
 

@@ -21,7 +21,7 @@ docker compose ps
 Für **Client-Betrieb** mit vorbereiteten Exportdateien den Befehl `docker compose up` im Beispiel durch die folgende Variante ersetzen. Der Exportordner muss bereits existieren und die Dateien für UID 10001 lesbar sein. Weitere Quellen stehen in `compose.client.yaml`. Keinen Docker-Socket einbinden.
 
 ```sh
-export ARGUSWACHT_EXPORT_DIR=/var/log/smart-psa
+export ARGUSWACHT_EXPORT_DIR=/var/log/arguswacht
 docker compose -f compose.yaml -f compose.client.yaml up -d --no-build --pull never
 ```
 

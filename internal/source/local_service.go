@@ -5,6 +5,8 @@ package source
 
 import (
 	"context"
+	"errors"
+	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -16,21 +18,77 @@ func LocalServicePath(platform, kind string) string {
 	if kind == "json" {
 		switch platform {
 		case "linux":
-			return "/var/log/smart-psa/applications.jsonl"
+			return "/var/log/arguswacht/applications.jsonl"
 		case "windows":
-			return `C:\ProgramData\SmartPSA\applications.jsonl`
+			return `C:\ProgramData\ArgusWacht\applications.jsonl`
 		}
 	}
 	return RemoteLogPath(platform, kind)
 }
 
+// LegacyServicePath only maps sources already on the fixed allowlist.
+func LegacyServicePath(platform, kind string) string {
+	path := LocalServicePath(platform, kind)
+	if file, ok := strings.CutPrefix(path, "/var/log/arguswacht/"); ok {
+		return "/var/log/smart-psa/" + file
+	}
+	if file, ok := strings.CutPrefix(path, `C:\ProgramData\ArgusWacht\`); ok {
+		return `C:\ProgramData\SmartPSA\` + file
+	}
+	return ""
+}
+
+// ResolveLocalServicePath selects an existing regular file. Only a missing
+// primary file allows fallback. The caller still needs to open it for reading.
+func ResolveLocalServicePath(platform, kind string) (string, error) {
+	return resolveLocalPath(LocalServicePath(platform, kind), LegacyServicePath(platform, kind))
+}
+
+func resolveLocalPath(path, legacy string) (string, error) {
+	if path == "" {
+		return "", ErrRemoteLogSource
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) && legacy != "" {
+		path = legacy
+		info, err = os.Lstat(path)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return "", ErrRemoteLogMissing
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return "", ErrRemoteLogRead
+	}
+	return path, nil
+}
+
 // LocalService follows one known log source. Docker uses the same JSONL
 // reader as other exports and needs no access to the Docker socket.
 func LocalService(kind string) func(context.Context, string, func(string, *event.Record) error) error {
-	path := LocalServicePath(runtime.GOOS, kind)
+	return followLocal(kind, LocalServicePath(runtime.GOOS, kind), LegacyServicePath(runtime.GOOS, kind))
+}
+
+// MountedService pins the reader to the explicitly authorized container mount.
+func MountedService(kind string, legacy bool) func(context.Context, string, func(string, *event.Record) error) error {
+	path := LocalServicePath("linux", kind)
+	if legacy {
+		path = LegacyServicePath("linux", kind)
+	}
+	return followLocal(kind, path, "")
+}
+
+func followLocal(kind, primary, legacy string) func(context.Context, string, func(string, *event.Record) error) error {
 	return func(ctx context.Context, cursor string, emit func(string, *event.Record) error) error {
-		if path == "" {
+		if primary == "" {
 			return ErrRemoteLogSource
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Keep both web logs and any rotated files under the selected root.
+		path, err := resolveLocalPath(primary, legacy)
+		if err != nil {
+			return err
 		}
 		var reader RemoteLog
 		for ctx.Err() == nil {

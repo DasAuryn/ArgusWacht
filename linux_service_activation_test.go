@@ -99,7 +99,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 			if tc.role == "server" {
 				primary, identity = server, "server"
 			}
-			for _, d := range []string{bin, units, root + "/examples", root + "/logs/smart-psa", app + "/state", app + "/private/" + identity} {
+			for _, d := range []string{bin, units, root + "/examples", root + "/logs/" + prefix, app + "/state", app + "/private/" + identity} {
 				if err := os.MkdirAll(d, 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -165,7 +165,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 				legacy := strings.Replace(read(app+"/arguswacht.service"), "ArgusWacht Systemüberwachung", "Smart PSA Systemüberwachung", 1)
 				write(app+"/smart-psa.service", legacy)
 				if strings.Contains(tc.sources, "docker") {
-					write(app+"/"+exporter, strings.Replace(string(dockerExport), "ArgusWacht Docker", "Smart PSA Docker", 1))
+					write(app+"/"+exporter, strings.NewReplacer("ArgusWacht Docker", "Smart PSA Docker", "/var/log/arguswacht/", "/var/log/smart-psa/").Replace(string(dockerExport)))
 					write(app+"/smart-psa-docker-logrotate", strings.ReplaceAll(string(dockerRotate), "arguswacht-docker", "smart-psa-docker"))
 				}
 			}
@@ -243,7 +243,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 						export = "unrelated service"
 					}
 					write(units+"/"+exporter, export)
-					write(root+"/logs/smart-psa/docker.jsonl", "existing log")
+					write(root+"/logs/"+prefix+"/docker.jsonl", "existing log")
 				}
 				write(root+"/install.sh", rewrite.Replace(read("install.sh")))
 				tool, args = bin+"/bash", []string{root + "/install.sh", tc.mode}
@@ -383,7 +383,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 				t.Fatalf("missing repair hint: %s", output)
 			}
 			if tc.scenario == "existing" || tc.scenario == "foreign-export" {
-				if read(root+"/logs/smart-psa/docker.jsonl") != "existing log" || strings.Contains(calls, "setup") {
+				if read(root+"/logs/"+prefix+"/docker.jsonl") != "existing log" || strings.Contains(calls, "setup") {
 					t.Fatal("existing export replaced")
 				}
 			}
@@ -544,9 +544,12 @@ case "$name" in
         if [ "$1" = state ]; then exec /usr/bin/find "$@"; fi
         exit 0 ;;
     runuser)
-        [ "$4" = test ] || exit 1
-        if [ "$5" = '!' ]; then [ "$6" = -w ] && [ "$7" = "$ROOT/docker.sock" ] && [ "$SCENARIO" != socket-access ]; exit; fi
-        [ "$5" = -r ] && [ -f "$6" ] ;;
+        [ "$4" = /bin/sh ] && [ "$5" = -c ] && [ "$7" = sh ] || exit 1
+        if [ "$8" = "$ROOT/docker.sock" ]; then
+            [ "$6" = '[ -S "$1" ] && [ ! -w "$1" ]' ] && [ "$SCENARIO" != socket-access ]; exit
+        fi
+        [ "$6" = ': < "$1"' ] || [ "$6" = '[ -r "$1" ]' ] || exit 1
+        [ -f "$8" ] ;;
     chown|chmod|useradd) echo "$name $*" >>"$ROOT/calls" ;;
     apt-get|dnf)
         echo "$name $*" >>"$ROOT/calls"
@@ -582,5 +585,5 @@ if [ "$#" = 2 ]; then
 fi
 [ "$SCENARIO" != skip ] || exit 0
 sed -n p "$PREFIX-docker-events.service" >"$ROOT/units/$PREFIX-docker-events.service"
-: >"$ROOT/logs/smart-psa/docker.jsonl"
+: >"$ROOT/logs/$PREFIX/docker.jsonl"
 `

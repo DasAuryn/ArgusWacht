@@ -1,14 +1,14 @@
 # Copyright (c) 2026 Smart PSA GmbH
 # SPDX-License-Identifier: MIT
 
-/var/log/smart-psa/docker.jsonl {
+/var/log/arguswacht/docker.jsonl {
     daily
     maxsize 20M
     rotate 7
     missingok
     notifempty
     nodateext
-    create 0640 root smart-psa-logs
+    create 0640 root arguswacht-logs
     compress
     delaycompress
     postrotate

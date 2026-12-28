@@ -50,10 +50,11 @@ Nach der Erfolgsmeldung läuft die Zentrale bereits als Dienst. Direkt **auf der
 
 Den einmaligen Einrichtungscode auf der Zentrale in einem geschützten Terminal anzeigen. Bei eigenem Installationsordner gilt der vom Installer angezeigte Pfad.
 
-| Installation | Einrichtungscode im Standardordner |
-| --- | --- |
-| `arguswacht-server.service` | `sudo cat /opt/arguswacht-server/private/admin-password.txt` |
-| Älterer Dienst `smart-psa-server.service` | `sudo cat /opt/smart-psa-server/private/admin-password.txt` |
+```sh
+sudo cat /opt/arguswacht-server/private/admin-password.txt
+```
+
+Bei einer älteren Installation den [bisherigen Ordner der Zentrale](Linux-Migration.md#bisherige-namen) einsetzen.
 
 Beim ersten Aufruf zeigt **Owner-Passwort festlegen** den Inhabernamen an (standardmäßig `admin`). Dort einmal den Code eingeben. Der Code allein gewährt keinen Zugriff. Das eigene Passwort zweimal eingeben. Es muss sich vom Code unterscheiden, mindestens 16 Zeichen lang sein und darf höchstens 1024 Byte umfassen. Mit **Passwort speichern und anmelden** öffnet sich die Webverwaltung.
 
@@ -76,7 +77,7 @@ Die Linux-Zentrale bietet mit `-web-ip` zusätzlich zum lokalen HTTP-Zugang eine
 
 Das Update ersetzt das Programm. Ein laufender Prozess übernimmt die Änderung beim nächsten Dienststart. Wenn systemd bereits automatisch neue Startversuche unternimmt, den nächsten Versuch abwarten.
 
-Die vom Installer ausgegebene HTTPS-Adresse öffnen, im Beispiel `https://zentrale.wache.example:8787/`. Steht im Zertifikat die IP statt eines DNS-Namens, die angezeigte IP-Adresse verwenden. **Vor der ersten Anmeldung** den SHA-256-Fingerabdruck des Serverzertifikats in den Zertifikatsdetails des Browsers mit der Ausgabe auf der Zentrale vergleichen. Bei Abweichungen die Verbindung abbrechen. Name und Fingerabdruck lassen sich auf der Zentrale auch nachträglich anzeigen. Für ältere Installationen `/opt/smart-psa-server` als Ordner verwenden.
+Die vom Installer ausgegebene HTTPS-Adresse öffnen, im Beispiel `https://zentrale.wache.example:8787/`. Steht im Zertifikat die IP statt eines DNS-Namens, die angezeigte IP-Adresse verwenden. **Vor der ersten Anmeldung** den SHA-256-Fingerabdruck des Serverzertifikats in den Zertifikatsdetails des Browsers mit der Ausgabe auf der Zentrale vergleichen. Bei Abweichungen die Verbindung abbrechen. Name und Fingerabdruck lassen sich auf der Zentrale auch nachträglich anzeigen. Bei älteren Installationen den [bisherigen Ordner](Linux-Migration.md#bisherige-namen) einsetzen.
 
 ```sh
 sudo openssl x509 -in /opt/arguswacht-server/private/server/cert.pem -noout -subject -ext subjectAltName -fingerprint -sha256
@@ -128,7 +129,7 @@ Die Zentrale speichert das öffentliche Clientzertifikat. Bei **Client neu koppe
 
 ### Linux-Client für SSH, sudo und die Diensteliste
 
-Im Projektordner `./install.sh -sources native` aufrufen. **2 Client** wählen, die Adresse der Zentrale eingeben und bei geöffneter Freigabe den ZIP-Pfad mit Enter überspringen. Für einen bestehenden Server die Kopplungsadresse einfügen. Für den ZIP-Weg die Serveradresse mit Port und danach den vollständigen Pfad zur ungeöffneten ZIP-Datei eingeben, etwa `/home/benutzer/identity-wache-1.zip`. Die Quellenauswahl ist damit erledigt. **1 Eigenes Dienstkonto** wählen und den vorgeschlagenen Ordner bestätigen. Der Installer startet den Client und prüft den Dienststatus. Bei Bedarf zeigt `systemctl status arguswacht-client.service --no-pager` Details an. Bei älteren Installationen `smart-psa-client.service` verwenden.
+Im Projektordner `./install.sh -sources native` aufrufen. **2 Client** wählen, die Adresse der Zentrale eingeben und bei geöffneter Freigabe den ZIP-Pfad mit Enter überspringen. Für einen bestehenden Server die Kopplungsadresse einfügen. Für den ZIP-Weg die Serveradresse mit Port und danach den vollständigen Pfad zur ungeöffneten ZIP-Datei eingeben, etwa `/home/benutzer/identity-wache-1.zip`. Die Quellenauswahl ist damit erledigt. **1 Eigenes Dienstkonto** wählen und den vorgeschlagenen Ordner bestätigen. Der Installer startet den Client und prüft den Dienststatus. Bei Bedarf zeigt `systemctl status arguswacht-client.service --no-pager` Details an.
 
 In der Zentrale **Systemanmeldungen** aktivieren und unter **Server → Einrichten** den Kontakt kontrollieren. Weitere Hinweise zu [Quellen und Leserechten](#dann-die-clients-verbinden) beachten.
 
@@ -143,20 +144,14 @@ In der Zentrale **Systemanmeldungen** aktivieren und unter **Server → Einricht
 
 Die interaktive Installation mit Administratorrechten schlägt **1 Eigenes Dienstkonto** vor. **2 Bestehendes Dienstkonto** ist für vorbereitete Lesekonten gedacht. **0 Ohne Dienst** installiert das Programm in einem neuen Ordner. Das Betriebssystemkonto ist unabhängig von den [Benutzern der Webverwaltung](Benutzer.md). Ein vorhandenes Konto wird bei der Neuanlage unter Linux oder macOS nicht übernommen.
 
-Bei Neuinstallationen mit dem korrigierten Installer gelten folgende Namen und Standardordner.
+Für neue Dienste gelten folgende Namen und Standardordner.
 
 - **Linux mit systemd** verwendet `/opt/arguswacht-server` oder `/opt/arguswacht-client`. Die Neuanlage über [useradd](https://man7.org/linux/man-pages/man8/useradd.8.html) ergibt ein Systemkonto mit demselben Namen wie der Dienst, ohne Homeverzeichnis und mit `nologin`. Nur der Client mit `native` erhält über seine systemd-Unit Zugriff auf das Systemjournal. Für unterstützte vorhandene Logdateien versucht das Skript beim neuen Konto gezielt [Leserechte per ACL](https://man7.org/linux/man-pages/man1/setfacl.1.html) zu setzen. Für eigene ACLs und nicht von root kontrollierte Verzeichnisse gibt es einen Prüfhinweis. Bei beiden Dienstkonto-Optionen lädt der Installer die systemd-Konfiguration neu, aktiviert `arguswacht-server.service` oder `arguswacht-client.service` für den Systemstart, startet den Dienst und prüft, ob er läuft.
 - **Docker unter Linux** benötigt eine laufende lokale Docker Engine mit `/usr/bin/docker` und `/var/run/docker.sock`. Der Dienstassistent bereitet den separaten Export, Leserechte und Logrotation vor. Er installiert fehlende Hilfspakete wie `acl`, `logrotate` und `util-linux` bei Bedarf über APT oder DNF. Bei gewählter Docker-Quelle startet der Export gleich. Sonst wartet er auf die [Aktivierung in der Zentrale](#docker-sammler-über-die-zentrale-einschalten). Eigene Exporte bleiben erhalten.
-- **Windows mit Windows PowerShell 5.1** verwendet unter `%ProgramFiles%` den Ordner `ArgusWacht-server` oder `ArgusWacht-client`. Die Windows-Skriptrichtlinie muss das lokale Registrierungsskript erlauben. Die Standardwahl verwendet ein [virtuelles Windows-Dienstkonto](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-service-accounts) namens `NT SERVICE\ArgusWachtServer` bzw. `NT SERVICE\ArgusWachtCollector`. Nur beim neuen Clientkonto mit `native` richtet der Assistent die Mitgliedschaft in der lokalen Gruppe [Event Log Readers](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-groups#event-log-readers) ein. Auf Domänencontrollern die Rechte manuell vergeben. Für vorhandene Exportdateien erhält das neue Clientkonto Leserechte. Docker erfordert hier einen laufenden Export nach `C:\ProgramData\SmartPSA\docker.jsonl`. Für bestehende Konten `DOMÄNE\Benutzer` im Anmeldedialog wählen und **Anmelden als Dienst** sowie Leserechte vorbereiten. Nach der Registrierung `Start-Service -Name ArgusWachtServer` bzw. `Start-Service -Name ArgusWachtCollector` verwenden. Beim nächsten Systemstart startet der Dienst automatisch.
+- **Windows mit Windows PowerShell 5.1** verwendet unter `%ProgramFiles%` den Ordner `ArgusWacht-server` oder `ArgusWacht-client`. Die Windows-Skriptrichtlinie muss das lokale Registrierungsskript erlauben. Die Standardwahl verwendet ein [virtuelles Windows-Dienstkonto](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-service-accounts) namens `NT SERVICE\ArgusWachtServer` bzw. `NT SERVICE\ArgusWachtCollector`. Nur beim neuen Clientkonto mit `native` richtet der Assistent die Mitgliedschaft in der lokalen Gruppe [Event Log Readers](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-groups#event-log-readers) ein. Auf Domänencontrollern die Rechte manuell vergeben. Für vorhandene Exportdateien erhält das neue Clientkonto Leserechte. Docker erfordert hier einen laufenden Export nach `C:\ProgramData\ArgusWacht\docker.jsonl`. Für bestehende Konten `DOMÄNE\Benutzer` im Anmeldedialog wählen und **Anmelden als Dienst** sowie Leserechte vorbereiten. Nach der Registrierung `Start-Service -Name ArgusWachtServer` bzw. `Start-Service -Name ArgusWachtCollector` verwenden. Beim nächsten Systemstart startet der Dienst automatisch.
 - **macOS** unterstützt die Serverrolle. Die Dienstinstallation unter `/Library/ArgusWacht` verwendet ein lokales Standardkonto. Bei Neuanlage fragt macOS nach dem Passwort für `arguswachtserver` und nach der Freigabe. Die Registrierung erfolgt als LaunchDaemon `de.arguswacht.server`. Zum Start `sudo /bin/launchctl bootstrap system /Library/LaunchDaemons/de.arguswacht.server.plist` ausführen oder den nächsten Systemstart abwarten.
 
-**Ältere Installationen** behalten Dienst, Konto und Ordner auch beim [Update](Updates.md).
-
-| System | Bisherige Dienstnamen | Bisherige Standardordner |
-| --- | --- | --- |
-| Linux | `smart-psa-server.service`, `smart-psa-client.service`, optional `smart-psa-docker-events.service` | `/opt/smart-psa-server`, `/opt/smart-psa-client` |
-| Windows | `SmartPSAServer`, `SmartPSACollector` | `%ProgramFiles%\SmartPSA-server`, `%ProgramFiles%\SmartPSA-client` |
-| macOS | `de.smart-psa.server` | `/Library/SmartPSA` |
+**Ältere Installationen** behalten bei einem [Update](Updates.md) Dienstnamen, Konto und Ordner. Für Linux mit systemd gibt es ab `v0.1.0-rc.7` eine [freiwillige Umstellung auf ArgusWacht](Linux-Migration.md). Unter Windows und macOS weiterhin die vor Ort registrierten Namen und Pfade verwenden.
 
 Bei einem Abbruch nach der Kontoanlage können Konto, Dienst oder einzelne Rechte bereits bestehen. Die ausgegebene Meldung prüfen. Der Installer löscht keine vorhandenen Benutzer oder Dienste. Nur ein vertrauenswürdiges Programm in einem administrativ geschützten Verzeichnis für die systemweite Installation verwenden.
 
@@ -174,15 +169,15 @@ Wenn die Zentrale bereits eine Version und einen aktuellen Kontakt unter **Serve
 ./install.sh --enable-docker
 ```
 
-Der Befehl benötigt einmalig Administratorrechte auf dem Client. Er unterstützt die Standardinstallationen `/opt/arguswacht-client` und `/opt/smart-psa-client` und benötigt weder Go noch eine neue Kopplung oder einen Neustart des Clientdienstes. Bei später installierter Docker Engine lässt sich die Vorbereitung auf diesem Weg nachholen.
+Der Befehl benötigt einmalig Administratorrechte auf dem Client und funktioniert auch bei [älteren Standardinstallationen](Linux-Migration.md#bisherige-namen). Der Client läuft dabei weiter und bleibt gekoppelt. Ihr braucht dafür weder Go noch einen neuen Build. Bei später installierter Docker Engine lässt sich die Vorbereitung auf diesem Weg nachholen.
 
-Der Client erkennt die Freigabe beim nächsten Abruf. Bei Bedarf löst er über eine leere Datei eine fest eingerichtete systemd-Pfadeinheit aus. Nur der separate Exportdienst spricht mit Docker. Der Sammler liest `/var/log/smart-psa/docker.jsonl`. Das Dienstkonto braucht weder die Docker-Gruppe noch `sudo`. Keine Befehle oder Dateipfade werden von der Zentrale übermittelt.
+Der Client erkennt die Freigabe beim nächsten Abruf. Bei Bedarf löst er über eine leere Datei eine fest eingerichtete systemd-Pfadeinheit aus. Nur der separate Exportdienst spricht mit Docker. Der Sammler liest `/var/log/arguswacht/docker.jsonl`. Für [bestehende Exporte](Linux-Migration.md#bestehende-protokollexporte) gilt der bisherige Pfad, solange die neue Datei fehlt. Das Dienstkonto braucht weder die Docker-Gruppe noch `sudo`. Keine Befehle oder Dateipfade werden von der Zentrale übermittelt.
 
 Unter **Server → Einrichten** die Rückmeldung und den Kontakt der Docker-Quelle prüfen. Bei fehlender Engine zuerst Docker auf dem Client prüfen. Wenn Docker in der Zentrale ausgeschaltet wird, endet das Einlesen. Der separate Export und die Logrotation können lokal weiterlaufen. Für SSH- und Windows-Quellen gelten die [festen Lesepfade](Dienste.md#feste-lesepfade).
 
 ## Linux-Clientdienst reparieren
 
-Ist der Client als systemd-Dienst unter `/opt/arguswacht-client` oder dem älteren Pfad `/opt/smart-psa-client` registriert, lässt sich die Einrichtung nachholen. Dazu im aktualisierten Projektordner auf dem Client ausführen.
+Bei einem systemd-Client im aktuellen oder [bisherigen Standardordner](Linux-Migration.md#bisherige-namen) lässt sich die Einrichtung nachholen. Dazu im aktualisierten Projektordner auf dem Client ausführen.
 
 ```sh
 ./install.sh --repair
@@ -194,15 +189,15 @@ Unter **Server → Einrichten** den Kontakt und den Zustand der gewählten Quell
 
 ## Linux-Clientdienst entfernen
 
-Zuerst die Überwachung dieses Rechners in der Zentrale ausschalten, damit die Wartung keinen Ausfallalarm auslöst. Für den systemd-Dienst mit Standardordner `/opt/arguswacht-client` oder dem älteren Pfad `/opt/smart-psa-client` im Projektordner ausführen.
+Zuerst die Überwachung dieses Rechners in der Zentrale ausschalten, damit die Wartung keinen Ausfallalarm auslöst. Für den systemd-Dienst im aktuellen oder [bisherigen Standardordner](Linux-Migration.md#bisherige-namen) im Projektordner ausführen.
 
 ```sh
 ./install.sh --uninstall
 ```
 
-Nach Bestätigung stoppt und deaktiviert das Skript den vorhandenen Dienst `arguswacht-client.service` oder `smart-psa-client.service`. Die Dienstdatei und der Installationsordner einschließlich Zertifikaten und Lesepositionen werden in ein neues, nur für root zugängliches Verzeichnis unter `/opt/arguswacht-client-backup.*` bzw. `/opt/smart-psa-client-backup.*` verschoben. Den ausgegebenen Pfad aufbewahren. Die Sicherung enthält den privaten Schlüssel. Fehlt die Dienstdatei bereits, bleibt ein eventuell vorhandener Installationsordner unverändert. Für die Deinstallation ist kein Go erforderlich.
+Nach Bestätigung stoppt und deaktiviert das Skript den registrierten Clientdienst. Es verschiebt die Dienstdatei und den Installationsordner einschließlich Zertifikaten und Lesepositionen in ein neues, nur für root zugängliches Verzeichnis unter `/opt`. Bei `arguswacht-client.service` heißt es `arguswacht-client-backup.*`. Den ausgegebenen Pfad aufbewahren. Die Sicherung enthält den privaten Schlüssel. Fehlt die Dienstdatei bereits, bleibt ein eventuell vorhandener Installationsordner unverändert. Für die Deinstallation ist kein Go erforderlich.
 
-Das Dienstkonto und bestehende Dateirechte bleiben erhalten. Bei erneuter Einrichtung **2 Bestehendes Dienstkonto** auswählen und den bisherigen Kontonamen angeben, standardmäßig `arguswacht-client` oder bei älteren Installationen `smart-psa-client`. Die vom Installer angelegte Pfadeinheit wird entfernt. Ein separater Docker-Exportdienst kann unabhängig weiterlaufen. Bei dauerhafter Außerbetriebnahme auch den Zugang in der Zentrale widerrufen und verbleibende Rechte, Sicherungen und Exporte prüfen.
+Das Dienstkonto und bestehende Dateirechte bleiben erhalten. Bei erneuter Einrichtung **2 Bestehendes Dienstkonto** auswählen und den bisherigen Kontonamen angeben, bei aktuellen Installationen standardmäßig `arguswacht-client`. Die vom Installer angelegte Pfadeinheit wird entfernt. Ein separater Docker-Exportdienst kann unabhängig weiterlaufen. Bei dauerhafter Außerbetriebnahme auch den Zugang in der Zentrale widerrufen und verbleibende Rechte, Sicherungen und Exporte prüfen.
 
 ## Vorgaben für die Installation
 

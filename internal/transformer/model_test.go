@@ -295,3 +295,39 @@ func TestRawTrainingBytesAndExactWeights(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviousProductNamesLoadWithOriginalChecksum(t *testing.T) {
+	base, _ := trainSample(t)
+	site, _, err := TrainSite(t.Context(), siteSample())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []*Model{base, site} {
+		current := serialize(t, m)
+		var file modelFile
+		if err = json.Unmarshal(current, &file); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(file.Format, "arguswacht-") || file.Architecture.Name != "ArgusWacht Event Transformer" {
+			t.Fatal("old model branding")
+		}
+		file.Format = strings.Replace(file.Format, "arguswacht-", "smart-psa-", 1)
+		file.Architecture.Name = "Smart PSA Event Transformer"
+		altered, _ := json.Marshal(file)
+		if _, err = Load(bytes.NewReader(altered)); err == nil {
+			t.Fatal("changed metadata accepted with stale checksum")
+		}
+		file.Checksum, err = file.checksum()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(file)
+		loaded, err := Load(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(serialize(t, loaded), current) {
+			t.Fatal("model contents changed during rename")
+		}
+	}
+}

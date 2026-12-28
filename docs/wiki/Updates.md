@@ -3,6 +3,8 @@
 
 # ArgusWacht aktualisieren
 
+**Ältere Linux-Dienste** behalten beim Update ihre bisherigen Namen und Ordner. Wenn ihr diese ebenfalls ändern möchtet, aktualisiert zuerst die Zentrale und anschließend die betroffenen Clients auf mindestens `v0.1.0-rc.7`. Danach könnt ihr die [Linux-Dienste im Wartungsfenster auf ArgusWacht umstellen](Linux-Migration.md).
+
 ## Zentrale über die Weboberfläche aktualisieren
 
 Unter **Server → Server-Updates** sehen Inhaber und Administratoren die laufende Version, ein verfügbares Update und den Zeitpunkt der letzten erfolgreichen Prüfung. Die Zentrale prüft beim Start und alle sechs Stunden die [GitHub-Releases von ArgusWacht](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases). Eine neue Version wird erst nach Freigabe installiert.
@@ -37,15 +39,10 @@ Die Befehle mit `./install.sh` laufen im geklonten Projektordner auf dem jeweili
 ### 1. Dienst und Datenordner feststellen
 
 ```sh
-systemctl list-unit-files arguswacht-server.service smart-psa-server.service
+systemctl list-unit-files '*-server.service'
 ```
 
-| Installation | Dienst | Programm und Daten |
-| --- | --- | --- |
-| Aktueller Installer | `arguswacht-server.service` | `/opt/arguswacht-server` |
-| Ältere Installation | `smart-psa-server.service` | `/opt/smart-psa-server` |
-
-Den vorhandenen Namen und Ordner durchgängig verwenden. Vorhandene Installationen behalten beides. Bei zwei Diensten, abweichenden Dienstdateien, systemd-Erweiterungen oder einem eigenen Installationspfad bricht das automatische Update ab. In diesem Fall die [manuelle Aktualisierung](Rollout.md#update-und-rückkehr-zur-vorherigen-version) verwenden.
+Die Beispiele verwenden `arguswacht-server.service` und `/opt/arguswacht-server`. Bei einem älteren Dienst in allen Befehlen den [bisherigen Dienstnamen und Ordner](Linux-Migration.md#bisherige-namen) einsetzen. Sind beide Zentralendienste registriert oder weichen Dienstdatei, systemd-Erweiterungen oder Installationspfad vom Standard ab, bricht das automatische Update ab. In diesem Fall die [manuelle Aktualisierung](Rollout.md#update-und-rückkehr-zur-vorherigen-version) verwenden.
 
 Vor einem geplanten Update eine [vollständige Sicherung](Betrieb.md#konfiguration-und-sicherungen) anlegen. Dazu gehören `installation.json`, `private/` und `state/` einschließlich der Benutzerdatenbank. Das Update selbst sichert nur die bisherige Programmdatei.
 
@@ -70,7 +67,7 @@ Das Skript prüft den Dienst, baut das Programm und nennt den Sicherungspfad. Es
 
 ### 3. Neue Version übernehmen
 
-Das Update löst keinen Neustart aus. Prüft den Zustand des Dienstes. Für die ältere Installation in den folgenden Befehlen `smart-psa-server.service` verwenden.
+Das Update löst keinen Neustart aus. Prüft den Zustand des Dienstes.
 
 ```sh
 systemctl status arguswacht-server.service --no-pager
@@ -110,7 +107,7 @@ Ab `v0.1.0-rc.6` lädt die Zentrale die signierten Programme für gekoppelte Lin
 2. **Stand prüfen** wählen. Bei **Update verfügbar** den Zielrechner, die neue Version und den Build kontrollieren. Zuerst für einen Testrechner **Update freigeben** wählen und bestätigen. Der Client fragt etwa alle 30 Sekunden bei der Zentrale nach. Er benötigt keinen eigenen Internetzugang.
 3. Der Programmwechsel unterbricht die Überwachung dieses Rechners kurz. Danach **Stand prüfen** wählen und unter **Server → Einrichten** den erneuten Kontakt und die erwarteten Quellen kontrollieren. Dann die weiteren Rechner [einzeln freigeben](Rollout.md#schritt-3--update-freigeben).
 
-**Beispiel für `v0.1.0-rc.3`.** Meldet der Client diese Version bereits, ist seine Updatefunktion aktiv. Läuft die Zentrale beispielsweise mit `v0.1.0-rc.6`, könnt ihr das geprüfte Paket für `v0.1.0-rc.6` direkt freigeben. Die Zwischenversionen entfallen. Läuft auch die Zentrale noch mit `rc.3`, zuerst [die Zentrale aktualisieren](#wenn-der-bereich-server-updates-fehlt).
+**Beispiel für `v0.1.0-rc.3`.** Meldet der Client diese Version bereits, ist seine Updatefunktion aktiv. Läuft die Zentrale beispielsweise mit `v0.1.0-rc.7`, könnt ihr das geprüfte Paket für `v0.1.0-rc.7` direkt freigeben. Die Zwischenversionen entfallen. Läuft auch die Zentrale noch mit `rc.3`, zuerst [die Zentrale aktualisieren](#wenn-der-bereich-server-updates-fehlt).
 
 ### Wenn kein Update angeboten wird
 

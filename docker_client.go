@@ -49,15 +49,33 @@ func readableLog(name string) bool {
 	return err == nil && os.SameFile(before, after)
 }
 
+func logMount(file string, mounts map[string]bool) (bool, bool) {
+	ro, found := mounts[file]
+	if !found {
+		ro, found = mounts[path.Dir(file)]
+	}
+	return ro, found
+}
+
+func legacyMount(kind string, mounts map[string]bool) bool {
+	_, current := logMount(source.LocalServicePath("linux", kind), mounts)
+	legacy := source.LegacyServicePath("linux", kind)
+	if current || legacy == "" {
+		return false
+	}
+	_, found := logMount(legacy, mounts)
+	return found
+}
+
 func mountedSource(kind string, mounts map[string]bool, readable func(string) bool) bool {
 	allowed := func(file string) bool {
-		ro, found := mounts[file]
-		if !found {
-			ro = mounts[path.Dir(file)]
-		}
+		ro, _ := logMount(file, mounts)
 		return ro && (readable == nil || readable(file))
 	}
 	file := source.LocalServicePath("linux", kind)
+	if legacyMount(kind, mounts) {
+		file = source.LegacyServicePath("linux", kind)
+	}
 	if file == "" || !allowed(file) {
 		return false
 	}
@@ -98,7 +116,8 @@ func runContainerClient(ctx context.Context, dir string, c installation, ready f
 	if err != nil {
 		return errors.New("Docker-Protokollfreigaben konnten nicht geprüft werden")
 	}
-	if err := validateContainerClient(&c, logMounts(string(raw))); err != nil {
+	mounts := logMounts(string(raw))
+	if err := validateContainerClient(&c, mounts); err != nil {
 		return err
 	}
 	listener, err := net.Listen("unix", clientProbePath(dir))
@@ -114,7 +133,7 @@ func runContainerClient(ctx context.Context, dir string, c installation, ready f
 	go serveClientProbe(listener, &last)
 	group := collectorGroup{
 		dir: path.Join(dir, "private", "identity"), server: c.Server, list: c.Sources,
-		state: path.Join(dir, "state", "group"), onPoll: pulse, meshstick: c.Meshstick,
+		state: path.Join(dir, "state", "group"), onPoll: pulse, meshstick: c.Meshstick, mounts: mounts,
 	}
 	return group.run(ctx, slog.New(slog.NewJSONHandler(os.Stdout, nil)), func() {
 		pulse()

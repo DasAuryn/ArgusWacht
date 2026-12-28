@@ -70,18 +70,33 @@ foreach ($existing in $name, $legacyName) {
 $command = '"{0}" start -windows-service' -f $program
 $user = if ($NewAccount) { "NT SERVICE\$name" } elseif ($ExistingAccount) { 'vorhandenes Konto' } else { $Credential.UserName }
 $action = "Dienst fuer $user registrieren, Lesen und Ausfuehren im Programmordner und Aendern in state erlauben"
+
+# Choose one directory per source, including both files of a web export.
+# File.Exists also returns false for denied access, so inspect attributes.
+function Test-ArgusWachtExportMissing([string] $Path) {
+    try {
+        [void][System.IO.File]::GetAttributes($Path)
+        return $false
+    } catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] {
+        return $true
+    } catch {
+        # Keep the selected path so the ACL step reports the access error.
+        return $false
+    }
+}
+
 $sources = @()
 if ($NewAccount -and $installation.role -ceq 'client') {
     # Keep these fixed paths in sync with LocalServicePath and RemoteLogPath.
     $exports = @{
-        docker     = 'C:\ProgramData\SmartPSA\docker.jsonl'
-        kubernetes = 'C:\ProgramData\SmartPSA\kubernetes.jsonl'
-        keycloak   = 'C:\ProgramData\SmartPSA\keycloak.jsonl'
-        json       = 'C:\ProgramData\SmartPSA\applications.jsonl'
-        mqtt       = 'C:\ProgramData\SmartPSA\mosquitto.log'
+        docker     = 'C:\ProgramData\ArgusWacht\docker.jsonl'
+        kubernetes = 'C:\ProgramData\ArgusWacht\kubernetes.jsonl'
+        keycloak   = 'C:\ProgramData\ArgusWacht\keycloak.jsonl'
+        json       = 'C:\ProgramData\ArgusWacht\applications.jsonl'
+        mqtt       = 'C:\ProgramData\ArgusWacht\mosquitto.log'
         ipban      = 'C:\IPBan\logfile.txt'
-        nginx      = @('C:\ProgramData\SmartPSA\nginx\access.log', 'C:\ProgramData\SmartPSA\nginx\error.log')
-        apache     = @('C:\ProgramData\SmartPSA\apache\access.log', 'C:\ProgramData\SmartPSA\apache\error.log')
+        nginx      = @('C:\ProgramData\ArgusWacht\nginx\access.log', 'C:\ProgramData\ArgusWacht\nginx\error.log')
+        apache     = @('C:\ProgramData\ArgusWacht\apache\access.log', 'C:\ProgramData\ArgusWacht\apache\error.log')
     }
     if ($installation.sources -isnot [string]) { throw 'Quellen in installation.json fehlen' }
     foreach ($source in $installation.sources.Split(',')) {
@@ -89,6 +104,15 @@ if ($NewAccount -and $installation.role -ceq 'client') {
         if ($source -ceq 'native') {
             $action += ', lokal zu Event Log Readers hinzufuegen (ausser auf Domaenencontrollern)'
         } elseif ($source -cin $exports.Keys) {
+            $first = @($exports[$source])[0]
+            if ($source -cne 'ipban' -and (Test-ArgusWachtExportMissing -Path $first)) {
+                $legacy = @(foreach ($path in $exports[$source]) {
+                    $path.Replace('C:\ProgramData\ArgusWacht\', 'C:\ProgramData\SmartPSA\')
+                })
+                if (-not (Test-ArgusWachtExportMissing -Path $legacy[0])) {
+                    $exports[$source] = $legacy
+                }
+            }
             $action += ", Lesen fuer $($exports[$source]) erlauben"
         } else {
             throw 'Unbekannte Windows-Quelle in installation.json'
