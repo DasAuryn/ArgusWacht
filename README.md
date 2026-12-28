@@ -4,7 +4,7 @@
 
 ArgusWacht ist eine lokale IT-Überwachung für **Feuerwehren und Leitstellen**. Die Zentrale erkennt auffällige Anmeldungen, verknüpft Ereignisse über mehrere Dienste hinweg und meldet Ausfälle. Ihr könnt den Server im Gerätehaus ebenso überwachen wie die Dienste einer Leitstelle. Für öffentliche Statusmeldungen zu Leitstellenanbindungen und Alarmierungsdiensten legt ihr die Regeln je Anbieter fest.
 
-**[Handbuch](docs/wiki/Home.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Release-Kandidaten](docs/wiki/Rollout.md) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md) · [Client-Updates](docs/wiki/Rollout.md#client-updates-über-die-zentrale)**
+**[Handbuch](docs/wiki/Home.md) · [Updates](docs/wiki/Updates.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Release-Kandidaten](docs/wiki/Rollout.md) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md) · [Client-Updates](docs/wiki/Rollout.md#client-updates-über-die-zentrale)**
 
 ## Aus dem Quellcode installieren
 
@@ -19,6 +19,10 @@ cd ArgusWacht
 Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installieren) prüft Go, installiert bei Bedarf eine eigene Kopie für ArgusWacht und startet den Einrichtungsdialog. Unter Linux wählt ihr **Zentrale** oder **Client**, auf dem Mac **Zentrale**. Für einen neuen Client in der Zentrale **Server → Neue Clientanfragen zulassen** einschalten. Im Installer die Adresse der Zentrale eingeben, den ZIP-Pfad mit Enter überspringen und [die Nummer vergleichen](docs/wiki/Installation.md#client-per-nummer-koppeln). Unter Linux startet der Installer den gewählten Systemdienst automatisch. Die Überwachung schaltet ihr in der Zentrale ein.
 
 Für eine neue Zentrale könnt ihr den Namen des Inhabers (Owner) mit `./install.sh -owner leitung` wählen. Standard ist `admin`. Das Erstpasswort steht im Installationsordner unter `private/admin-password.txt`. Nach der Anmeldung könnt ihr das Passwort ändern und [persönliche Konten mit passenden Rechten einrichten](docs/wiki/Benutzer.md).
+
+**Nach der Linux-Installation** läuft die Zentrale als Dienst. Öffnet die [Webverwaltung auf dem Server oder im LAN](docs/wiki/Installation.md#linux-zentrale-öffnen). `./monitor` im geklonten Projektordner ist dafür kein weiterer Installationsschritt. Für ältere Linux-Dienste gibt es einen [einmaligen Update-Befehl](docs/wiki/Updates.md#linux-zentrale-aktualisieren).
+
+Unter **Server → Server-Updates** können Inhaber und Administratoren [neue Versionen der Zentrale freigeben](docs/wiki/Updates.md). Die Zentrale prüft beim Start und alle sechs Stunden die [GitHub-Releases](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases).
 
 ## Lokal ausprobieren
 

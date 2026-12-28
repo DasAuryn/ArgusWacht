@@ -1,0 +1,107 @@
+<!-- Copyright (c) 2026 Smart PSA GmbH -->
+<!-- SPDX-License-Identifier: MIT -->
+
+# ArgusWacht aktualisieren
+
+## Zentrale über die Weboberfläche aktualisieren
+
+Unter **Server → Server-Updates** sehen Inhaber und Administratoren die laufende Version, ein verfügbares Update und den Zeitpunkt der letzten erfolgreichen Prüfung. Die Zentrale prüft beim Start und alle sechs Stunden die [GitHub-Releases von ArgusWacht](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases). Eine neue Version wird erst nach Freigabe installiert.
+
+1. **Auf Updates prüfen** startet bei Bedarf eine zusätzliche Prüfung. Die Versionsnummer mit den Release-Hinweisen vergleichen. Eine stabile Version erhält nur stabile Nachfolger. Ein Release-Kandidat (RC) berücksichtigt auch neuere RCs.
+2. [Daten sichern](Betrieb.md#konfiguration-und-sicherungen) und ein Wartungsfenster wählen. Während des Wechsels sind Überwachung und Alarmversand kurz unterbrochen. Offene Freigaben für Client-Updates verfallen beim Neustart.
+3. **Update freigeben** wählen und die genannte Version bestätigen. Die Zentrale lädt jetzt das passende Programm und prüft Signatur, Betriebssystem, Architektur, Größe und SHA-256-Prüfsumme. Schlägt die Prüfung fehl, bleibt die bisherige Version aktiv.
+4. Nach dem Wechsel erneut anmelden. Unter **Server → Server-Updates** die laufende Version und das Ergebnis prüfen. Anschließend die Client-Kontakte, Überwachung und Versandwege kontrollieren.
+
+Das Dienstkonto braucht Schreib- und Ausführungsrechte in `state/server-updates/`. Das installierte Basisprogramm startet die signierte Version aus diesem Ordner. Beim Startfehler versucht es die vorherige geprüfte Version und anschließend das Basisprogramm. Dabei werden keine Datenbanken zurückgesetzt. Für eine vollständige Wiederherstellung ist die [eigene Sicherung](Rollout.md#update-und-rückkehr-zur-vorherigen-version) erforderlich.
+
+Die Prüfung benötigt [ausgehendes HTTPS zu GitHub](Anforderungen.md#erforderliche-verbindungen). Bei fehlendem Internetzugang läuft die Überwachung weiter. Die Server-Freigabe ändert keine Client-Pakete und erteilt keine Freigabe für Clients.
+
+## Wenn der Bereich Server-Updates fehlt
+
+Die Funktion steht ab `v0.1.0-rc.4` für nativ installierte Zentralen unter Linux und macOS (AMD64 oder ARM64) sowie Windows (AMD64) zur Verfügung. ArgusWacht muss mit einem eigenen Benutzerkonto ohne Administratorrechte laufen. Die Demo, die Rolle **Nur lesen**, ein manueller `serve`-Aufruf und Container bieten diese Freigabe nicht an.
+
+| Was läuft bei euch? | Anleitung für den ersten Wechsel oder die manuelle Wartung |
+| --- | --- |
+| Ältere Linux-Zentrale als systemd-Dienst, auch Raspberry Pi | [Linux-Zentrale aktualisieren](#linux-zentrale-aktualisieren) |
+| Zentrale im eigenen Benutzerkonto ohne Dienst | [Programmordner und Client-Pakete aktualisieren](Rollout.md#schritt-1--zentrale-und-pakete-vorbereiten) |
+| Bereits verbundener Client | [Client aktualisieren](#client-aktualisieren) |
+| Container mit Docker Compose | [Image wechseln und Volume behalten](../docker.md#daten-sicherung-und-updates) |
+| Entpacktes Paket, macOS- oder Windows-Dienst | [Native Pakete und Rückkehr zur vorherigen Version](Rollout.md#update-und-rückkehr-zur-vorherigen-version) |
+
+Die Befehle mit `./install.sh` laufen im geklonten Projektordner auf dem jeweiligen Rechner. Ein `git pull` aktualisiert dort den Quellcode. Die installierte Programmdatei wird erst im nächsten Schritt ersetzt.
+
+## Linux-Zentrale aktualisieren
+
+### 1. Dienst und Datenordner feststellen
+
+```sh
+systemctl list-unit-files arguswacht-server.service smart-psa-server.service
+```
+
+| Installation | Dienst | Programm und Daten |
+| --- | --- | --- |
+| Aktueller Installer | `arguswacht-server.service` | `/opt/arguswacht-server` |
+| Ältere Installation | `smart-psa-server.service` | `/opt/smart-psa-server` |
+
+Den vorhandenen Namen und Ordner durchgängig verwenden. Vorhandene Installationen behalten beides. Bei zwei Diensten, abweichenden Dienstdateien, systemd-Erweiterungen oder einem eigenen Installationspfad bricht das automatische Update ab. In diesem Fall die [manuelle Aktualisierung](Rollout.md#update-und-rückkehr-zur-vorherigen-version) verwenden.
+
+Vor einem geplanten Update eine [vollständige Sicherung](Betrieb.md#konfiguration-und-sicherungen) anlegen. Dazu gehören `installation.json`, `private/` und `state/` einschließlich der Benutzerdatenbank. Das Update selbst sichert nur die bisherige Programmdatei.
+
+### 2. Quellcode holen und Programm ersetzen
+
+Im Beispiel liegt das Projekt unter `~/ArgusWacht`. Im eigenen Benutzerkonto auf dem Server ausführen. Für die Installation unter `/opt` fragt das Skript bei Bedarf nach `sudo`.
+
+```sh
+cd ~/ArgusWacht
+git switch main
+git pull --ff-only
+./install.sh --update-server
+```
+
+Soll die Zentrale zusätzlich direkt per HTTPS im LAN erreichbar sein, im letzten Schritt **stattdessen** die eigene feste private Server-IP angeben. Bei weiteren Updates bleibt die Einstellung erhalten.
+
+```sh
+./install.sh --update-server -web-ip 10.40.0.10
+```
+
+Das Skript prüft den Dienst, baut das Programm und nennt den Sicherungspfad. Es ersetzt die Programmdatei im bestehenden Installationsordner. Benutzer, Passwörter, Zertifikate, Einstellungen, Lernprofile und Kopplungen bleiben erhalten. Bei `-web-ip` kommt die Datei `private/web-ip.txt` hinzu. [Zertifikatsnamen und HTTPS-Zugang prüfen](Installation.md#browserzugriff-im-lan).
+
+### 3. Neue Version übernehmen
+
+Das Update löst keinen Neustart aus. Prüft den Zustand des Dienstes. Für die ältere Installation in den folgenden Befehlen `smart-psa-server.service` verwenden.
+
+```sh
+systemctl status arguswacht-server.service --no-pager
+```
+
+- **`active (running)` schon vor dem Update** – Die bisherige Version läuft weiter. Im Wartungsfenster einmal `sudo systemctl restart arguswacht-server.service` ausführen. Dabei werden bestehende Browsersitzungen beendet.
+- **`activating (auto-restart)`** – systemd versucht den Start bereits erneut. Der nächste Versuch verwendet das neue Programm. Bei weiteren Fehlern das Protokoll unten prüfen.
+- **`inactive` oder `failed`** – Ursache im Protokoll prüfen. Nach der Behebung den Dienst mit `sudo systemctl start arguswacht-server.service` starten.
+
+### 4. Ergebnis prüfen
+
+```sh
+systemctl is-active arguswacht-server.service
+curl --noproxy '*' -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:8787/api/state
+sudo journalctl -u arguswacht-server.service -b -n 40 --no-pager
+```
+
+Bei abweichendem Webport `8787` anpassen. Erwartet werden `active` und ohne Anmeldung `HTTP 401`. Bei `HTTP 000` die [Startfehler](Betrieb.md#linux-zentrale-startet-immer-wieder) prüfen. Anschließend anmelden und die letzten Kontakte der Clients, die Überwachung und die Versandwege kontrollieren. Für ein Update weder den Installationsdialog erneut ausführen noch eine zweite Zentrale mit `./monitor` starten.
+
+### Rückkehr zur vorherigen Version
+
+Bei einem Fehler im Wartungsfenster den Dienst stoppen. Den vom Update ausgegebenen Pfad zur gesicherten Datei `backup-…/monitor` verwenden. Das Beispiel gilt für den aktuellen Installationsordner. Vorher prüfen, ob der alte Programmstand die aktuellen Daten lesen kann. Andernfalls die dazugehörige [vollständige Sicherung wiederherstellen](Rollout.md#update-und-rückkehr-zur-vorherigen-version).
+
+```sh
+sudo systemctl stop arguswacht-server.service
+sudo install -o root -g root -m 0755 /opt/arguswacht-server/backup-XXX/monitor /opt/arguswacht-server/monitor
+sudo systemctl start arguswacht-server.service
+```
+
+`backup-XXX` durch den tatsächlichen Sicherungsordner ersetzen. Wurde HTTPS erstmals beim Update aktiviert, vor dem Start der alten Version auch den früheren Stand von `private/web-ip.txt` wiederherstellen. Danach die Prüfungen aus Schritt 4 wiederholen.
+
+## Client aktualisieren
+
+1. Die [signierten Client-Pakete vorbereiten](Rollout.md#schritt-1--zentrale-und-pakete-vorbereiten). `--update-server` aktualisiert ausschließlich die Linux-Zentrale. Die Bereitstellung der Pakete erfolgt separat.
+2. Nur bei einem älteren Linux-Client ohne zentralen Updater einmal auf dem **Client** im Projektordner `git pull --ff-only` und danach `./install.sh --update-client` ausführen. Der Clientdienst wird dabei kurz neu gestartet. [Voraussetzungen und andere Plattformen](Rollout.md#schritt-2--ältere-clients-einmalig-nachrüsten).
+3. In der Zentrale **Server → Client-Updates** öffnen, den Stand prüfen und das Update zunächst für einen Testrechner freigeben. Die neue Version und den erneuten Kontakt kontrollieren. [Freigabe und Rückmeldung](Rollout.md#schritt-3--update-freigeben).

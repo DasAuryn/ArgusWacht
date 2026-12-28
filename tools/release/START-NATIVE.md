@@ -8,7 +8,7 @@ Die Datei `VERSION` nennt den Release-Kandidaten. Vor der Installation den Hash 
 ## Erste Einrichtung
 
 1. Das Archiv in einen neuen, geschützten Ordner entpacken. Unter Linux und macOS ein Terminal in diesem Ordner öffnen, unter Windows eine PowerShell. Mit `./monitor version` bzw. `.\monitor.exe version` Version und Plattform prüfen. Eine Demo mit synthetischen Daten startet über `./monitor demo -web 8787`. Sie endet mit Strg+C.
-2. Für den interaktiven Betrieb ohne Systemdienst im entpackten Ordner `./monitor setup` bzw. `.\monitor.exe setup` aufrufen. Die lokale Webadresse öffnen und mit `admin` und dem Passwort aus `arguswacht-data/private/admin-password.txt` anmelden. Bei einem Raspberry Pi ohne Bildschirm die lokale Verwaltung vom Arbeitsplatz aus über eine autorisierte SSH-Verbindung weiterleiten, etwa mit `ssh -N -L 8787:127.0.0.1:8787 user@pi`. Anschließend `http://127.0.0.1:8787/` öffnen.
+2. Für den interaktiven Betrieb ohne Systemdienst im entpackten Ordner `./monitor setup` bzw. `.\monitor.exe setup` aufrufen. Die lokale Webadresse öffnen und mit `admin` und dem Passwort aus `arguswacht-data/private/admin-password.txt` anmelden. Für die Einrichtung von einem anderen Rechner aus die [Webverwaltung weiterleiten](#webverwaltung-vom-arbeitsplatz-aus).
 3. Für die **Zentrale** den Namen des Inhabers (Owner) wählen. Nach dem Start mit diesem Namen und dem Passwort der Einrichtung anmelden. Unter **Benutzer** das eigene Passwort ändern und persönliche Konten anlegen. Für einen **Client** über die Webeinrichtung unter Linux oder Windows zuerst einen Rechner in der Zentrale anlegen und dessen persönliches Zertifikat-ZIP geschützt übertragen. Die Adresse der Zentrale und das ZIP im Client-Assistenten angeben. Nur benötigte Quellen auswählen. Auf macOS ist die Rolle Zentrale verfügbar.
 4. Überwachung in der Zentrale einschalten. Den Kontakt und den ersten tatsächlichen Protokollabruf prüfen. Alarmregeln, Empfänger und Datenschutz vor der Freigabe mit Testdaten abnehmen. Die ZIP-Datei mit den privaten Zugangsdaten anschließend sicher entfernen.
 
@@ -22,9 +22,33 @@ Für einen neuen Client **2 Client** wählen und die Adresse der Zentrale eingeb
 
 Für einen bereits angelegten Client kann der Administrator in der Zentrale unter **Server → Einrichten → Kopplung starten** eine Kopplungsadresse erstellen. Im Terminal **Client** wählen, die Adresse einfügen, Quellen, Dienstkonto und Ordner auswählen. Nur bei gleicher achtstelliger Nummer auf beiden Geräten in der Zentrale bestätigen. Die Überwachung anschließend in der Zentrale freigeben.
 
-Unter Linux lädt der Installer die systemd-Konfiguration neu, startet den Dienst, aktiviert ihn für den Systemstart und prüft seinen Status. Bei ausgewählter Docker-Quelle und laufender Docker Engine richtet er bei Bedarf den Exportdienst ein und installiert fehlende Hilfspakete über APT oder DNF. Meldungen zum Export getrennt vom Clientstatus prüfen. Unter Windows und macOS den angezeigten Startbefehl verwenden.
+Die folgenden Namen und Standardordner gelten für Neuinstallationen mit dem korrigierten Installer. Bestehende Installationen behalten ihre bisherigen Dienstnamen und Ordner.
+
+| System | Dienst | Standardordner |
+| --- | --- | --- |
+| Linux, Zentrale | `arguswacht-server.service` | `/opt/arguswacht-server` |
+| Linux, Client | `arguswacht-client.service` | `/opt/arguswacht-client` |
+| Windows, Zentrale | `ArgusWachtServer` | `%ProgramFiles%\ArgusWacht-server` |
+| Windows, Client | `ArgusWachtCollector` | `%ProgramFiles%\ArgusWacht-client` |
+| macOS, Zentrale | `de.arguswacht.server` | `/Library/ArgusWacht` |
+
+Unter Linux startet der Installer den Dienst, richtet den automatischen Start ein und prüft seinen Status. Das gilt auch für die Dienstinstallation aus dem Quellcode mit `./install.sh`. Nach erfolgreicher Einrichtung direkt die Webverwaltung öffnen. Ein weiterer Start mit `./monitor` entfällt. Bei einer Zentrale mit Standardpfad lässt sich das Erstpasswort auf dem Server mit `sudo cat /opt/arguswacht-server/private/admin-password.txt` anzeigen.
+
+Bei ausgewählter Docker-Quelle und laufender Docker Engine richtet der Linux-Installer bei Bedarf `arguswacht-docker-events.service` ein und installiert fehlende Hilfspakete über APT oder DNF. Meldungen zum Export getrennt vom Clientstatus prüfen. Unter Windows und macOS den angezeigten Startbefehl verwenden.
+
+## Webverwaltung vom Arbeitsplatz aus
+
+Die lokale Adresse `http://127.0.0.1:8787/` gilt auf dem Rechner mit der Zentrale. Bei vorhandenem SSH-Zugang zum Server die folgende Verbindung im Terminal des Arbeitsplatzes öffnen. `benutzer@server` durch den eigenen SSH-Zugang ersetzen.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18787:127.0.0.1:8787 benutzer@server
+```
+
+Das Terminal geöffnet lassen und am Arbeitsplatz [http://127.0.0.1:18787/](http://127.0.0.1:18787/) im Browser aufrufen. Strg+C im Terminal beendet die Weiterleitung.
 
 ## Aktualisieren und zurückkehren
+
+Für eine Zentrale als Linux-Systemdienst die [Anleitung zur Aktualisierung des Dienstes](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki/Updates) verwenden.
 
 Bei der ersten Aktualisierung auf die lokale Benutzerverwaltung übernimmt die Zentrale den bisherigen Zugang `admin` beim Start als Inhaber. Danach liegen die Konten unter `state/users/`. Bei verlorenem Zugang im Installationsordner der Zentrale `./monitor reset-password` oder `.\monitor.exe reset-password` ausführen und das neue Passwort zweimal verdeckt eingeben. Mit `-user NAME` ein anderes Konto auswählen.
 

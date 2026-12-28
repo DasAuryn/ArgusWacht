@@ -11,17 +11,22 @@ import (
 	"os"
 	"path/filepath"
 
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
 )
 
 func runWindowsCollector(g collectorGroup) error {
-	return runInstalledWindows("client", func(ctx context.Context, out io.Writer, ready func()) error {
+	product, err := windowsServiceProduct("Collector")
+	if err != nil {
+		return err
+	}
+	return runWindowsService(product+"Collector", func(ctx context.Context, out io.Writer, ready func()) error {
 		root := os.Getenv("ProgramData")
 		if !filepath.IsAbs(root) || !filepath.IsAbs(g.dir) {
 			return errors.New("ProgramData und -identity müssen absolute Verzeichnisse sein")
 		}
-		g.state = filepath.Join(root, "SmartPSA", "state", "group")
+		g.state = filepath.Join(root, product, "state", "group")
 		return g.run(ctx, slog.New(slog.NewJSONHandler(out, nil)), ready)
 	})
 }
@@ -32,16 +37,40 @@ type windowsService struct {
 }
 
 func runInstalledWindows(role string, start func(context.Context, io.Writer, func()) error) error {
-	service := windowsService{start: start}
+	var suffix string
 	switch role {
 	case "client":
-		service.name = "SmartPSACollector"
+		suffix = "Collector"
 	case "server":
-		service.name = "SmartPSAServer"
+		suffix = "Server"
 	default:
 		return errors.New("ungültige Rolle für den Windows-Dienst")
 	}
-	return svc.Run(service.name, service)
+	product, err := windowsServiceProduct(suffix)
+	if err != nil {
+		return err
+	}
+	return runWindowsService(product+suffix, start)
+}
+
+// Existing registrations retain their service SID, event source and manual
+// collector cursors after a binary update, even in a custom program directory.
+func windowsServiceProduct(suffix string) (string, error) {
+	for _, product := range []string{"ArgusWacht", "SmartPSA"} {
+		key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+product+suffix, registry.QUERY_VALUE)
+		if errors.Is(err, registry.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return product, key.Close()
+	}
+	return "", errors.New("Windows-Dienst ist nicht registriert")
+}
+
+func runWindowsService(name string, start func(context.Context, io.Writer, func()) error) error {
+	return svc.Run(name, windowsService{name: name, start: start})
 }
 
 type serviceLog struct{ sink *eventlog.Log }

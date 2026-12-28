@@ -1,0 +1,71 @@
+# Copyright (c) 2026 Smart PSA GmbH
+# SPDX-License-Identifier: MIT
+
+name: Publish wiki
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**/*.md'
+      - 'mobile/README.md'
+      - 'tools/wiki/**'
+      - '.github/workflows/wiki.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Smart-PSA-GmbH/ArgusWacht' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Test and render handbook
+        run: |
+          go test ./tools/wiki
+          go run ./tools/wiki -out "$RUNNER_TEMP/pages"
+      - name: Update generated pages
+        id: pages
+        shell: bash
+        run: |
+          git clone --depth 1 --branch master https://github.com/Smart-PSA-GmbH/ArgusWacht.wiki.git "$RUNNER_TEMP/wiki"
+          cd "$RUNNER_TEMP/wiki"
+          for source in "$RUNNER_TEMP"/pages/*.md; do
+            page=${source##*/}
+            if [[ -L "$page" || ( -e "$page" && ! -f "$page" ) ]]; then
+              echo "Refusing to overwrite a link or non-file: $page" >&2
+              exit 1
+            fi
+            cp -- "$source" "$page"
+            git --literal-pathspecs add -- "$page"
+          done
+          if git diff --cached --quiet; then
+            echo 'Wiki is up to date.'
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update ArgusWacht handbook"
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+      - name: Push to the public wiki
+        if: steps.pages.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export WIKI_AUTH="AUTHORIZATION: basic $auth"
+          git -C "$RUNNER_TEMP/wiki" --config-env=http.https://github.com/.extraheader=WIKI_AUTH push origin HEAD:refs/heads/master

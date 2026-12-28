@@ -14,11 +14,22 @@ journal='@JOURNAL@'
 logs='@LOGFILES@'
 [ "$(id -u)" -eq 0 ] || fail "Zum Einrichten des Dienstes sind root-Rechte erforderlich."
 mode=${1:-}
+prefix=arguswacht
+description='ArgusWacht Systemüberwachung'
 if [ "$mode" = --repair ] || [ "$mode" = --update-client ]; then
     role=client
     logs=''
-    cd -P /opt/smart-psa-client || fail 'Keine Standardinstallation des Linux-Clients gefunden.'
-    [ "$PWD" = /opt/smart-psa-client ] || fail 'Verknüpften Installationsordner prüfen.'
+    # Keep an existing client's identity, account and service name in place.
+    legacy=/etc/systemd/system/smart-psa-client.service
+    if [ -e "$legacy" ] || [ -L "$legacy" ]; then
+        [ ! -e /etc/systemd/system/arguswacht-client.service ] && [ ! -L /etc/systemd/system/arguswacht-client.service ] ||
+            fail 'Zwei Clientdienste vorhanden. Bitte die Installationen manuell prüfen.'
+        prefix=smart-psa
+        description='Smart PSA Systemüberwachung'
+    fi
+    dir="/opt/$prefix-client"
+    cd -P "$dir" || fail 'Keine Standardinstallation des Linux-Clients gefunden.'
+    [ "$PWD" = "$dir" ] || fail 'Verknüpften Installationsordner prüfen.'
 else
     case "$role" in server|client) ;; *) fail "Nur das Skript im Installationsordner verwenden." ;; esac
     cd -P "$(dirname "$0")"
@@ -30,14 +41,15 @@ while [ "$parent" != / ]; do
         fail "Installationspfad muss root gehören und vor fremden Änderungen geschützt sein."
     parent=$(dirname "$parent")
 done
-name="smart-psa-$role"
+name="$prefix-$role"
 unit="/etc/systemd/system/$name.service"
+template="$prefix.service"
 trusted_file() {
     [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = 0 ] &&
         [ -z "$(find "$1" -maxdepth 0 -perm /022 -print)" ]
 }
 if [ "$mode" = --repair ] || [ "$mode" = --update-client ]; then
-    for path in monitor smart-psa.service "$unit"; do
+    for path in monitor "$template" "$unit"; do
         trusted_file "$path" || fail "Registrierte Installation prüfen ($path)."
     done
     [ -f installation.json ] && [ ! -L installation.json ] && [ -d state ] && [ ! -L state ] ||
@@ -45,9 +57,9 @@ if [ "$mode" = --repair ] || [ "$mode" = --update-client ]; then
     account=$(awk -F= '/^User=/{print $2}' "$unit")
     printf '%s\n' "$account" | grep -Eq '^[a-z_][a-z0-9_-]{0,30}$' || fail 'Dienstkonto prüfen.'
     case "$account" in *[!a-z0-9_-]*) fail 'Ungültiges Dienstkonto.' ;; esac
-    if ! grep -Fxq 'Description=Smart PSA Systemüberwachung' "$unit" ||
+    if ! grep -Fxq "Description=$description" "$unit" ||
         ! grep -Fxq "ExecStart=\"$PWD/monitor\" start" "$unit" ||
-        ! sed "s/^User=svc_monitor$/User=$account/" smart-psa.service | cmp -s - "$unit"; then
+        ! sed "s/^User=svc_monitor$/User=$account/" "$template" | cmp -s - "$unit"; then
         fail 'Abweichende Client-Unit. Bestehende Installation prüfen.'
     fi
     uid=$(id -u "$account") || fail 'Dienstkonto nicht gefunden.'
@@ -60,6 +72,10 @@ if [ "$mode" = --repair ] || [ "$mode" = --update-client ]; then
 else
     [ ! -e "$unit" ] && [ ! -L "$unit" ] || fail "Dienst bereits eingerichtet."
     [ "$(systemctl show -p LoadState --value "$name.service")" = not-found ] || fail "Dienst vorhanden oder systemd nicht erreichbar."
+    legacy="/etc/systemd/system/smart-psa-$role.service"
+    [ ! -e "$legacy" ] && [ ! -L "$legacy" ] &&
+        [ "$(systemctl show -p LoadState --value "smart-psa-$role.service")" = not-found ] ||
+        fail "Früheren Dienst smart-psa-$role.service oder systemd prüfen. Die bestehende Installation bleibt unverändert."
     if [ "$role" = server ]; then
         # A fresh server has just the private account database. Never hand
         # over a running installation, a link or any extra state files.
@@ -73,7 +89,7 @@ else
     else
         [ -d state ] && [ ! -L state ] && [ -z "$(find state -mindepth 1 -print -quit)" ] || fail "Dienst nur vor dem ersten Start einrichten."
     fi
-    for path in monitor smart-psa.service installation.json private state; do
+    for path in monitor "$template" installation.json private state; do
         [ ! -L "$path" ] && [ "$(stat -c %u "$path")" = 0 ] || fail "Frische Installation als root erforderlich."
     done
     identity=private/identity
@@ -105,7 +121,7 @@ else
     # Keep the binary, directories and unit under administrator control.
     chmod 0711 . private "$identity"
     chmod 0755 monitor
-    for file in installation.json "$identity/ca.pem" "$identity/cert.pem" "$identity/key.pem" private/admin-password.txt private/model.json; do
+    for file in installation.json "$identity/ca.pem" "$identity/cert.pem" "$identity/key.pem" private/admin-password.txt private/web-ip.txt private/model.json; do
         if [ ! -f "$file" ]; then continue; fi
         [ ! -L "$file" ] || fail "Unerwartete Verknüpfung im Installationsordner."
         chmod 0400 "$file"
@@ -118,7 +134,7 @@ else
     chmod 0700 state
     (
         set -C
-        sed "s/^User=svc_monitor$/User=$account/" smart-psa.service > "$unit"
+        sed "s/^User=svc_monitor$/User=$account/" "$template" > "$unit"
     )
     chmod 0644 "$unit"
 fi
@@ -167,7 +183,7 @@ install_tools() (
     fi
 )
 
-exporter=smart-psa-docker-events.service
+exporter=$prefix-docker-events.service
 export_unit=/etc/systemd/system/$exporter
 export_log=/var/log/smart-psa/docker.jsonl
 export_state=none
@@ -235,7 +251,10 @@ check_unit() {
 activate_unit() {
     check_unit "$1" || return 1
     systemctl enable --now "$1" && systemctl is-active --quiet "$1" || return 1
-    printf 'Dienst %s ist aktiv und für den Systemstart eingerichtet.\n' "$service"
+    # The installer probes the web listener before reporting server readiness.
+    if [ "$role" = client ]; then
+        printf 'Dienst %s ist aktiv und für den Systemstart eingerichtet.\n' "$service"
+    fi
 }
 
 update_client() {

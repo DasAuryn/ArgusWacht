@@ -12,9 +12,18 @@ as_admin() {
 }
 
 uninstall_client() {
-    local service_name=smart-psa-client.service unit=/etc/systemd/system/smart-psa-client.service
-    local dir=/opt/smart-psa-client account fragment overrides answer backup file
+    local prefix=arguswacht description='ArgusWacht Systemüberwachung'
+    local legacy=/etc/systemd/system/smart-psa-client.service
+    local account fragment overrides answer backup file
     [[ $(uname -s) == Linux ]] || fail 'Die Deinstallation unterstützt den Linux-Client mit systemd.'
+    if [[ -e "$legacy" || -L "$legacy" ]]; then
+        [[ ! -e /etc/systemd/system/arguswacht-client.service && ! -L /etc/systemd/system/arguswacht-client.service ]] ||
+            fail 'Zwei Clientdienste vorhanden. Bitte die Installationen manuell prüfen.'
+        prefix=smart-psa
+        description='Smart PSA Systemüberwachung'
+    fi
+    local service_name=$prefix-client.service dir=/opt/$prefix-client
+    local unit=/etc/systemd/system/$service_name
     [[ ! -L "$unit" && ! -L "$dir" ]] || fail 'Symbolischer Link am Dienst oder Installationsordner. Bitte manuell prüfen.'
     if [[ ! -e "$unit" ]]; then
         printf 'Kein Clientdienst unter %s. Nichts zu entfernen.\n' "$unit"
@@ -23,14 +32,14 @@ uninstall_client() {
     fi
 
     # Never derive a privileged filesystem operation from a unit's contents.
-    if [[ ! -f "$unit" ]] || ! grep -Fxq 'Description=Smart PSA Systemüberwachung' "$unit" ||
+    if [[ ! -f "$unit" ]] || ! grep -Fxq "Description=$description" "$unit" ||
         ! grep -Fxq "ExecStart=\"$dir/monitor\" start" "$unit"; then
         fail 'Abweichender Dienst oder Installationspfad. Bitte manuell prüfen.'
     fi
     account=$(awk '/^User=/ {print substr($0, 6)}' "$unit")
     [[ $account =~ ^[a-z_][a-z0-9_-]{0,30}$ && $account != root ]] || fail 'Dienstkonto prüfen.'
     if [[ -e "$dir" ]]; then
-        for file in monitor installation.json smart-psa.service; do
+        for file in monitor installation.json "$prefix.service"; do
             [[ -f "$dir/$file" && ! -L "$dir/$file" ]] || fail "Unerwarteter Inhalt in $dir. Bitte manuell prüfen."
         done
     fi
@@ -48,7 +57,7 @@ uninstall_client() {
     esac
 
     as_admin systemctl disable --now "$service_name" || fail 'Dienst konnte nicht deaktiviert werden. Dateien unverändert.'
-    backup=$(as_admin mktemp -d /opt/smart-psa-client-backup.XXXXXXXX)
+    backup=$(as_admin mktemp -d "$dir-backup.XXXXXXXX")
     printf 'Geschützte Sicherung unter %s\n' "$backup"
     as_admin mv -- "$unit" "$backup/"
     as_admin systemctl daemon-reload
@@ -64,6 +73,7 @@ case ${1:-} in
 ./install.sh [--no-service] [Optionen für monitor install]
 ./install.sh --repair
 ./install.sh --update-client
+./install.sh --update-server [-web-ip PRIVATE_LAN_IP]
 ./install.sh --update-central PROGRAMMORDNER
 ./install.sh --uninstall
   Ohne Optionen richtet der Assistent eine Zentrale oder einen Client ein.
@@ -78,10 +88,14 @@ case ${1:-} in
                    und die angezeigte Nummer dort vergleichen und bestätigen.
   -sources native  Für Linux-Clients nur Systemanmeldungen und Diensteliste wählen.
   --no-service     Im Benutzerkonto ohne Dienst und ohne sudo installieren.
-  --repair         Registrierten Linux-Client unter /opt/smart-psa-client
+  --repair         Registrierten Linux-Client im Standardordner unter /opt
                    samt gewähltem Docker-Export ohne neue Kopplung aktivieren.
   --update-client  Bestehenden systemd-Client einmalig für zentrale Updates
                    nachrüsten. Der Dienst wird kurz neu gestartet.
+  --update-server  Programm der Linux-Zentrale unter /opt sichern und ersetzen.
+                   Der Installer löst keinen Dienstneustart aus.
+  -web-ip IP       HTTPS zusätzlich auf der privaten Server-IP anbieten
+                   (Linux-Zentrale als Dienst, auch mit --update-server).
   --update-central PROGRAMMORDNER
                    Zentrale im Benutzerkonto aktualisieren und signierte
                    Client-Pakete aus diesem Quellstand bereitstellen.
@@ -89,6 +103,13 @@ case ${1:-} in
   Bei Vorgabe von -role für einen Dienst auch -account new oder -account existing angeben.
 HELP
         exit 0 ;;
+    --update-server)
+        [[ $(uname -s) == Linux ]] || fail '--update-server erfordert Linux mit systemd.'
+        shift
+        if (( $# != 0 )) && ! [[ $# == 2 && $1 == -web-ip && -n $2 ]]; then
+            fail 'Aufruf: ./install.sh --update-server [-web-ip PRIVATE_LAN_IP]'
+        fi
+        update=server ;;
     --update-central)
         (( $# == 2 )) || fail 'Programmordner der bestehenden Zentrale angeben.'
         (( EUID != 0 )) || fail 'Zentrale im eigenen Benutzerkonto aktualisieren.'
@@ -108,9 +129,11 @@ HELP
         exit 0 ;;
     --uninstall)
         (( $# == 1 )) || fail '--uninstall allein aufrufen.'
-        if [[ -e /etc/systemd/system/smart-psa-docker-events.service ]]; then
-            printf 'Der separate Dienst smart-psa-docker-events.service bleibt unverändert.\n'
-        fi
+        for exporter in arguswacht-docker-events.service smart-psa-docker-events.service; do
+            if [[ -e /etc/systemd/system/$exporter ]]; then
+                printf 'Der separate Dienst %s bleibt unverändert.\n' "$exporter"
+            fi
+        done
         uninstall_client
         exit 0 ;;
     --no-service) service=no; shift ;;
@@ -238,6 +261,8 @@ if [[ $update == central ]]; then
     compiler_dir=$(dirname "$(command -v "$compiler")")
     PATH="$compiler_dir:$PATH" "$compiler" run -mod=readonly ./tools/clientupdates -central "$central" -program "$work/monitor"
     printf 'Zentrale neu starten mit "%s/monitor". Client-Updates anschließend unter Server freigeben.\n' "$central"
+elif [[ $update == server ]]; then
+    as_admin "$work/monitor" update-server "$@"
 elif [[ $update == client ]]; then
     as_admin /bin/sh "$source_dir/examples/register-service.sh" --update-client "$work/monitor"
 elif [[ $service == yes ]]; then

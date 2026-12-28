@@ -15,7 +15,7 @@ case "$1" in
     *) fail 'Bitte -NewAccount oder -ExistingAccount angeben.' ;;
 esac
 
-label=de.smart-psa.server
+label=de.arguswacht.server
 daemons=/Library/LaunchDaemons
 plist=$daemons/$label.plist
 case "$0" in
@@ -38,10 +38,13 @@ while :; do
     [ "$parent" != /Library ] || break
     parent=${parent%/*}
 done
-[ ! -e "$plist" ] && [ ! -L "$plist" ] || fail "Dienstdatei existiert bereits: $plist"
-if /bin/launchctl print "system/$label" >/dev/null 2>&1; then
-    fail "Dienst ist bereits geladen: $label"
-fi
+for existing in "$label" de.smart-psa.server; do
+    path=$daemons/$existing.plist
+    [ ! -e "$path" ] && [ ! -L "$path" ] || fail "Dienstdatei existiert bereits: $path"
+    if /bin/launchctl print "system/$existing" >/dev/null 2>&1; then
+        fail "Dienst ist bereits geladen: $existing"
+    fi
+done
 
 # Accept only private, root-owned directories and single-link regular files.
 bad=$(/usr/bin/find "$root" \( ! -user root -o -acl -o ! \( \
@@ -63,12 +66,12 @@ for file in "$root/monitor" "$root/register-server-macos.sh" "$@"; do
 done
 
 if [ "$mode" = -NewAccount ]; then
-    account=smartpsaserver
+    account=arguswachtserver
     if /usr/bin/id "$account" >/dev/null 2>&1 || [ -e "/Users/$account" ] || [ -L "/Users/$account" ]; then
         fail 'Konto oder Benutzerordner vorhanden. Konto prüfen und bei Bedarf -ExistingAccount verwenden.'
     fi
-    printf '%s\n' 'macOS fragt nach dem Passwort für das neue Standardkonto smartpsaserver und der Admin-Freigabe.'
-    /usr/sbin/sysadminctl -addUser "$account" -fullName 'Smart PSA Server' -shell /usr/bin/false -password - interactive </dev/tty
+    printf '%s\n' "macOS fragt nach dem Passwort für das neue Standardkonto $account und der Admin-Freigabe."
+    /usr/sbin/sysadminctl -addUser "$account" -fullName 'ArgusWacht Server' -shell /usr/bin/false -password - interactive </dev/tty
     [ "$(/usr/bin/dscl . -read "/Users/$account" UserShell)" = 'UserShell: /usr/bin/false' ] || fail 'Neues Konto und Shell prüfen.'
 else
     printf '%s' 'Kurzname des lokalen Standardkontos für den Dienst: ' >/dev/tty

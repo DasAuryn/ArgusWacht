@@ -44,6 +44,7 @@
           <p id="subtitle">Warte auf Daten der lokalen Zentrale …</p>
         </div>
         <div class="sessionInfo">
+          <a id="serverUpdateLink" class="textAction" href="#network" hidden>Server-Update verfügbar</a>
           <a id="userLink" class="textAction" href="#users" hidden></a>
           <button type="button" class="textAction" id="userLogout" hidden>Abmelden</button>
           <span id="mode" class="pill" hidden></span>
@@ -123,6 +124,17 @@
             <div class="minor" id="requestHelp" role="status"></div>
           </div>
           <input type="checkbox" class="switch" id="allowClients" role="switch" aria-describedby="requestHelp" />
+        </div>
+        <div class="updateInfo" id="serverUpdates" role="group" aria-labelledby="serverUpdateTitle" hidden>
+          <div>
+            <strong id="serverUpdateTitle">Server-Updates</strong>
+            <span class="status" id="serverUpdateState" role="status"></span>
+            <p id="serverUpdateVersion"></p>
+            <p class="minor" id="serverUpdateHint"></p>
+            <p class="danger" id="serverUpdateError" role="alert" hidden></p>
+          </div>
+          <button type="button" class="textAction" id="serverUpdateCheck">Auf Updates prüfen</button>
+          <button type="button" class="primary" id="serverUpdateApprove" aria-describedby="serverUpdateVersion" hidden>Update freigeben</button>
         </div>
         <details id="clientUpdates" hidden>
           <summary class="heading">

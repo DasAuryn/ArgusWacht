@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -132,7 +133,7 @@ type requestClient func(ctx context.Context, server, name, hostname, platform st
 
 func installWithPairing(args []string, in io.Reader, out io.Writer, platform string, join joinClient, request requestClient) error {
 	var c installation
-	var target, bundle, pairAddress, account string
+	var target, bundle, pairAddress, account, webIP string
 	var initiate bool
 	var name, hostname string
 	var peer *pairing.Target
@@ -141,6 +142,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	f.StringVar(&c.Role, "role", "", "Rolle server oder client vorgeben")
 	f.StringVar(&c.Server, "server", "", "Adresse der Zentrale für Clients, DNS-Name oder IP, Standardport 9443")
 	f.IntVar(&c.Web, "web", 0, "Nur Server, lokaler Verwaltungsport (Standard 8787)")
+	f.StringVar(&webIP, "web-ip", "", "Nur Linux-Zentrale als Dienst, Webverwaltung zusätzlich per HTTPS an dieser LAN-IP bereitstellen")
 	f.StringVar(&c.Owner, "owner", "", "Nur Server, Benutzername des Owners der Webverwaltung (Standard admin)")
 	f.BoolVar(&c.Meshstick, "meshstick", false, "USB-Zugriff für Linux-Dienst vorbereiten und beim Client passive Funkmessungen erlauben")
 	f.StringVar(&c.Sources, "sources", "", "Nur Client, lokale Quellen (auto ohne Webprotokolle, z. B. native,nginx,apache für eine eigene Auswahl)")
@@ -149,7 +151,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	f.StringVar(&pairAddress, "pair", "", "Client mit der Kopplungsadresse aus der Zentrale verbinden (ersetzt -server und -zip)")
 	f.BoolVar(&initiate, "request", false, "Client bei der Zentrale anmelden (-server). Nummer auf beiden Seiten bestätigen")
 	f.StringVar(&name, "name", "", "Alias für eine neue Clientanfrage, standardmäßig der Rechnername")
-	f.StringVar(&target, "out", "", "Neuer Zielordner (Standard smart-psa-server bzw. smart-psa-client)")
+	f.StringVar(&target, "out", "", "Neuer Zielordner (Standard arguswacht-server bzw. arguswacht-client)")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -158,6 +160,9 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	}
 	supplied := map[string]bool{}
 	f.Visit(func(option *flag.Flag) { supplied[option.Name] = true })
+	if supplied["web-ip"] && webIP == "" {
+		return errors.New("Für -web-ip die private LAN-Adresse der Zentrale angeben")
+	}
 	dialog := !supplied["role"]
 	input := bufio.NewScanner(in)
 	var readErr error
@@ -197,13 +202,16 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 			return errors.New("-pair, -zip, -request, -name und -sources sind nur für Clients vorgesehen")
 		}
 		if !supplied["server"] {
-			c.Server = ask("Eigene Serveradresse für Clients (DNS oder lokale IP, Port 9443)", "")
+			c.Server = ask("Eigene Serveradresse für Clients (feste LAN-IP oder DNS-Name, Port 9443)", "")
 		}
 		if !supplied["web"] {
 			c.Web = 8787
 		}
 	case "2", "client":
 		c.Role = "client"
+		if supplied["web-ip"] {
+			return errors.New("-web-ip ist nur für eine Linux-Zentrale als Dienst vorgesehen")
+		}
 		if platform != "linux" && platform != "windows" {
 			return errors.New("Der Client benötigt Linux oder Windows. Auf macOS kann die Zentrale als Server laufen")
 		}
@@ -331,7 +339,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 		}
 		account = ask("Dienstkonto (1/2/0)", preferred)
 	}
-	dir := "smart-psa-" + c.Role
+	dir := "arguswacht-" + c.Role
 	switch account {
 	case "0", "none":
 		account = "none"
@@ -349,6 +357,10 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	default:
 		return errors.New("Dienstkonto mit new, existing oder none auswählen")
 	}
+	linuxService := platform == "linux" && account != "none"
+	if supplied["web-ip"] && !linuxService {
+		return errors.New("-web-ip ist nur für eine Linux-Zentrale als Dienst vorgesehen")
+	}
 	if !supplied["out"] {
 		target = strings.Trim(ask("Neuer Installationsordner", dir), `"'`)
 	}
@@ -365,11 +377,16 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	if account != "none" && (platform == "linux" && !strings.HasPrefix(root, "/opt/") || platform == "darwin" && !strings.HasPrefix(root, "/Library/")) {
 		return fmt.Errorf("Für einen Systemdienst unter %s installieren", filepath.Dir(dir))
 	}
+	if linuxService {
+		if err := c.checkLinuxInstall("/etc/systemd/system", webIP); err != nil {
+			return err
+		}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	alias, err := c.write(root, exe, platform, func(dir string) (string, error) {
+	alias, err := c.write(root, exe, platform, webIP, func(dir string) (string, error) {
 		if peer != nil {
 			return pairClient(peer.Name, dir, out, nil, func(ctx context.Context, show func(string), _ func() bool) ([]byte, error) {
 				return join(ctx, *peer, show)
@@ -388,8 +405,10 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	fmt.Fprintln(out, "Programm und Konfiguration liegen in", root)
 	if c.Role == "server" {
 		fmt.Fprintln(out, "Serveradresse für Clients ·", c.Server)
-		fmt.Fprintf(out, "Verwaltung nach dem Start unter http://127.0.0.1:%d/ · Benutzer %s (Owner)\n", c.Web, c.Owner)
-		fmt.Fprintln(out, "Passwortdatei ·", filepath.Join(root, "private", "admin-password.txt"))
+		if !linuxService {
+			fmt.Fprintf(out, "Verwaltung nach dem Start unter http://127.0.0.1:%d/ · Benutzer %s (Owner)\n", c.Web, c.Owner)
+			fmt.Fprintln(out, "Passwortdatei ·", filepath.Join(root, "private", "admin-password.txt"))
+		}
 		fmt.Fprintln(out, "Beide GroupAlarm-Versandwege sind zunächst ausgeschaltet.")
 	} else {
 		fmt.Fprintf(out, "Client %s → %s · Quellen %s\n", alias, c.Server, c.Sources)
@@ -399,7 +418,24 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 		fmt.Fprintln(out, "Nach dem Start die Überwachung in der Zentrale einschalten und Verbindung prüfen.")
 	}
 	if account != "none" {
-		return registerService(root, account, in, out)
+		var fingerprint string
+		if webIP != "" {
+			// Read the certificate before handing the identity to the service account.
+			cfg, err := identity.Server(filepath.Join(root, "private", "server"))
+			if err != nil {
+				return fmt.Errorf("Serverzertifikat vor dem Dienststart prüfen (%w)", err)
+			}
+			fingerprint = webFingerprint(cfg)
+		}
+		if err := registerService(root, account, in, out); err != nil {
+			return err
+		}
+		if linuxService && c.Role == "server" {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			return c.confirmLinuxServer(ctx, root, fingerprint, out)
+		}
+		return nil
 	}
 	if platform == "windows" {
 		fmt.Fprintln(out, `Im Installationsordner .\monitor.exe start ausführen. Für den Windows-Dienst liegt register-service.ps1 bereit.`)
@@ -410,6 +446,33 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 		}
 	}
 	return nil
+}
+
+func (c installation) confirmLinuxServer(ctx context.Context, root, fingerprint string, out io.Writer) error {
+	if err := c.waitForLinuxServer(ctx); err != nil {
+		return fmt.Errorf("Webverwaltung auf 127.0.0.1:%d nicht bereit (%w). Dienstprotokoll prüfen mit sudo journalctl -u arguswacht-server.service -n 40 --no-pager", c.Web, err)
+	}
+	c.printLinuxServerAccess(root, fingerprint, out)
+	return nil
+}
+
+func (c installation) printLinuxServerAccess(root, fingerprint string, out io.Writer) {
+	fmt.Fprintln(out, "Die Zentrale läuft als Dienst arguswacht-server.service und startet beim Hochfahren automatisch. Ein manueller Start ist nicht nötig.")
+	fmt.Fprintln(out, "Programmdatei ·", path.Join(root, "monitor"))
+	fmt.Fprintf(out, "Verwaltung direkt auf der Zentrale · http://127.0.0.1:%d/ · Benutzer %s (Owner)\n", c.Web, c.Owner)
+	if fingerprint != "" {
+		host, _, _ := net.SplitHostPort(c.Server)
+		fmt.Fprintf(out, "Verwaltung im LAN · https://%s/\n", installedWebHost(host, c.Web))
+		fmt.Fprintln(out, "Vor der Anmeldung im LAN den SHA-256-Fingerabdruck des Serverzertifikats vergleichen.")
+		fmt.Fprintln(out, " ", fingerprint)
+	}
+	fmt.Fprintln(out, "Erstpasswort auf der Zentrale anzeigen")
+	passwordFile := path.Join(root, "private", "admin-password.txt")
+	fmt.Fprintf(out, "  sudo cat '%s'\n", strings.ReplaceAll(passwordFile, "'", "'\\''"))
+	fmt.Fprintln(out, "Optional per SSH am Arbeitsplatz · Neues Terminal öffnen und benutzer@server durch das SSH-Ziel der Zentrale ersetzen.")
+	fmt.Fprintf(out, "  ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18787:127.0.0.1:%d benutzer@server\n", c.Web)
+	fmt.Fprintln(out, "Das Terminal offen lassen und am Arbeitsplatz http://127.0.0.1:18787/ öffnen.")
+	fmt.Fprintln(out, "Weitere Zugangswege im Handbuch · https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki/Installation")
 }
 
 // A registration request needs only a short host label, never a DNS suffix.
@@ -498,7 +561,7 @@ func pairClient(expectedName, dir string, out io.Writer, input *bufio.Scanner, e
 
 // The last file is the startup configuration. An interrupted or failed
 // installation cannot start with a partial identity or an empty password.
-func (c installation) write(root, exe, platform string, importClient func(string) (string, error)) (alias string, err error) {
+func (c installation) write(root, exe, platform, webIP string, importClient func(string) (string, error)) (alias string, err error) {
 	if err := makeInstallDir(root); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return "", errors.New("Zielordner existiert bereits. Neue Installation in einem freien Ordner anlegen")
@@ -540,6 +603,11 @@ func (c installation) write(root, exe, platform string, importClient func(string
 		}
 		if err := os.WriteFile(filepath.Join(private, "admin-password.txt"), []byte(rand.Text()+"\n"), 0600); err != nil {
 			return "", err
+		}
+		if webIP != "" {
+			if err := os.WriteFile(filepath.Join(private, "web-ip.txt"), []byte(webIP+"\n"), 0600); err != nil {
+				return "", err
+			}
 		}
 		if err := initializeOwner(private, c.Owner); err != nil {
 			return "", err

@@ -75,7 +75,7 @@ Der aktuelle Treiber unterstützt die CH341/SX1262-Platine mit der USB-Kennung `
 go run . meshstick-check
 ```
 
-Beim installierten Programm `./monitor meshstick-check` verwenden. Der Befehl listet die Anschlüsse auf. Den Funkchip prüft erst der aktive Messauftrag. Die Kennung wie `usb-1-2.4` beschreibt Bus und Anschlussfolge. Nach Umstecken, Hubwechsel oder einer geänderten Busnummer die Zuordnung erneut prüfen. Ein anderer Empfänger am selben Anschluss kann dieselbe Kennung haben.
+Im Ordner des installierten Programms `./monitor meshstick-check` verwenden. Bei einer neuen Linux-Zentrale mit Standardpfad funktioniert `/opt/arguswacht-server/monitor meshstick-check` aus jedem Verzeichnis. Der Befehl listet die Anschlüsse auf. Den Funkchip prüft erst der aktive Messauftrag. Die Kennung wie `usb-1-2.4` beschreibt Bus und Anschlussfolge. Nach Umstecken, Hubwechsel oder einer geänderten Busnummer die Zuordnung erneut prüfen. Ein anderer Empfänger am selben Anschluss kann dieselbe Kennung haben.
 
 **Zentrale.** Der reguläre Server sucht selbst nach passenden USB-Anschlüssen. Ein Messauftrag startet erst für ein eingeschaltetes Band mit zugewiesenem Port.
 
@@ -83,10 +83,10 @@ Beim installierten Programm `./monitor meshstick-check` verwenden. Der Befehl li
 
 ### Linux
 
-Auf Debian oder Ubuntu das Paket `libusb-1.0-0` installieren. Bei einer neuen Installation mit systemd für Zentrale oder Client `./install.sh -meshstick` verwenden. Das richtet die Sichtbarkeit des USB-Busses im Dienst ein. Die Zugriffsrechte für passende Geräte über die [udev-Regel](../../examples/70-arguswacht-meshstick.rules) vergeben. Im folgenden Beispiel den Dienstnamen für die Zentrale durch `smart-psa-server.service` ersetzen.
+Auf Debian oder Ubuntu das Paket `libusb-1.0-0` installieren. Bei einer neuen Installation mit systemd für Zentrale oder Client `./install.sh -meshstick` verwenden. Das richtet die Sichtbarkeit des USB-Busses im Dienst ein. Die Zugriffsrechte für passende Geräte über die [udev-Regel](../../examples/70-arguswacht-meshstick.rules) vergeben. Das folgende Beispiel gilt für den Client. Für die Zentrale in der ersten Zeile `dienst=arguswacht-server.service` setzen. Bei einer älteren Installation den bisherigen Dienstnamen `smart-psa-client.service` oder `smart-psa-server.service` verwenden.
 
 ```sh
-dienst=smart-psa-client.service
+dienst=arguswacht-client.service
 konto=$(systemctl show -p User --value "$dienst")
 getent group meshstick-usb >/dev/null || sudo groupadd --system meshstick-usb
 sudo install -m 0644 examples/70-arguswacht-meshstick.rules /etc/udev/rules.d/

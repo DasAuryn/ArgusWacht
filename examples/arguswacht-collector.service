@@ -2,19 +2,23 @@
 # SPDX-License-Identifier: MIT
 
 [Unit]
-Description=Smart PSA Systemüberwachung
+Description=ArgusWacht local collector
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=exec
 User=svc_monitor
-ExecStart="/opt/smart-psa/monitor" start
+WorkingDirectory=/var/lib/arguswacht
+StateDirectory=arguswacht
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/monitor collect -identity /etc/arguswacht/identity -server 10.40.0.10:9443 -sources native,docker,mqtt,fail2ban
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths="/opt/smart-psa/state"
+ProtectHome=yes
+PrivateTmp=yes
 PrivateDevices=yes
 UMask=0077
 

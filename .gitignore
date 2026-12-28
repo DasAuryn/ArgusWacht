@@ -5,6 +5,8 @@
 /arguswacht*.tar
 /monitor
 /monitor.exe
+/arguswacht-server/
+/arguswacht-client/
 /smart-psa-server/
 /smart-psa-client/
 installation.json

@@ -9,6 +9,8 @@ Beim [Hinzufügen des Servers](Server.md) die Option **Lokaler Sammler mit Zerti
 
 ## Sammler starten
 
+**Bereits als Dienst eingerichtet?** Bei einer Neuinstallation mit dem korrigierten Linux-Installer startet `arguswacht-client.service` automatisch. Den Status mit `systemctl status arguswacht-client.service --no-pager` prüfen. Bei einer bestehenden Installation namens `smart-psa-client.service` oder unter Windows `SmartPSACollector` den bisherigen Dienst, seine Zertifikate und Lesepositionen weiterverwenden. Die folgenden Beispiele sind für die manuelle Einrichtung eines neuen Sammlers gedacht.
+
 ### Ein Prozess pro Server
 
 Auf jedem Server läuft ein lokaler Sammler mit einem eigenen Zertifikat. Die Zentrale überwacht die Lebenszeichen, wertet Ereignisse über mehrere Rechner hinweg aus und übernimmt die GroupAlarm-Flows. Jeder Sammler verbindet sich ausschließlich ausgehend zur Zentrale. Er benötigt keine SSH-Anmeldedaten anderer Rechner. Es gibt eine zentrale Auswertung ohne automatischen Wechsel auf eine Ersatz-Zentrale.
@@ -23,7 +25,7 @@ Linux und Raspberry Pi mit 64-Bit-Linux können beispielsweise folgendes Program
 ./monitor collect -server 10.40.0.10:9443 -sources native,docker,mqtt,fail2ban
 ```
 
-Für den Hintergrundbetrieb steht eine [systemd-Vorlage](../../examples/smart-psa-collector.service) bereit. Kontoname, Installationspfad, Adressangabe und Quellen anpassen. Das Beispiel verwendet `/etc/smart-psa/identity` und `/var/lib/smart-psa` als Arbeitsverzeichnis. Für eine eigene Linux-ARM64-Binärdatei im Projektverzeichnis `GOOS=linux GOARCH=arm64 go build -trimpath -o bin/linux-arm64/monitor .` ausführen. Für einen Raspberry Pi mit einem [64-Bit-Betriebssystem](https://www.raspberrypi.com/software/operating-systems/) diese Datei als `monitor` auf das Gerät übertragen.
+Für den manuellen Hintergrundbetrieb liegt die systemd-Vorlage `arguswacht-collector.service` im [Beispielordner](../../examples/). Kontoname, Installationspfad, Adressangabe und Quellen anpassen. Die Vorlage liest die Zertifikate aus `/etc/arguswacht/identity` und verwendet `/var/lib/arguswacht` als Arbeitsverzeichnis. Für eine eigene Linux-ARM64-Binärdatei im Projektverzeichnis `GOOS=linux GOARCH=arm64 go build -trimpath -o bin/linux-arm64/monitor .` ausführen. Für einen Raspberry Pi mit einem [64-Bit-Betriebssystem](https://www.raspberrypi.com/software/operating-systems/) diese Datei als `monitor` auf das Gerät übertragen.
 
 Unter Windows kann der gemeinsame Sammler als Konsolenprozess laufen.
 
@@ -31,13 +33,13 @@ Unter Windows kann der gemeinsame Sammler als Konsolenprozess laufen.
 .\monitor.exe collect -server 10.40.0.10:9443 -sources native,ipban,docker
 ```
 
-Für den Windows-Dienst `SmartPSACollector` verwendet die IT die [Installationsvorlage](../../examples/install-collector.ps1) unter Windows PowerShell 5.1. Die Vorlage registriert den Dienst für den automatischen Start und eine Ereignisquelle im Anwendungsprotokoll. Die [Windows-Dienstverwaltung](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/new-service?view=powershell-5.1) übernimmt den Start und das Beenden. Vorab folgende Verzeichnisse mit passenden NTFS-Rechten vorbereiten.
+Für den Windows-Dienst `ArgusWachtCollector` verwendet die IT die [Installationsvorlage](../../examples/install-collector.ps1) unter Windows PowerShell 5.1. Die Vorlage registriert den Dienst für den automatischen Start und eine Ereignisquelle im Anwendungsprotokoll. Die [Windows-Dienstverwaltung](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/new-service?view=powershell-5.1) übernimmt den Start und das Beenden. Vorab folgende Verzeichnisse mit passenden NTFS-Rechten vorbereiten.
 
-- `%ProgramFiles%\SmartPSA\monitor.exe` nur durch die Administration änderbar.
-- `%ProgramData%\SmartPSA\identity` mit dem persönlichen Sammlerzertifikat dieses Rechners. Nur das Dienstkonto und die zuständige Administration dürfen den privaten Schlüssel lesen.
-- `%ProgramData%\SmartPSA\state\group` mit Schreibzugriff für das Dienstkonto. Für die verwendeten Protokolle benötigt das Konto Leserechte und für den Dienst die Berechtigung **Anmelden als Dienst**.
+- `%ProgramFiles%\ArgusWacht\monitor.exe` nur durch die Administration änderbar.
+- `%ProgramData%\ArgusWacht\identity` mit dem persönlichen Sammlerzertifikat dieses Rechners. Nur das Dienstkonto und die zuständige Administration dürfen den privaten Schlüssel lesen.
+- `%ProgramData%\ArgusWacht\state\group` mit Schreibzugriff für das Dienstkonto. Für die verwendeten Protokolle benötigt das Konto Leserechte und für den Dienst die Berechtigung **Anmelden als Dienst**.
 
-Beispiel für die administrative Windows PowerShell nach Prüfung der Vorlage. Die erste Ausführung mit `-WhatIf` zeigt die geplante Änderung. Für die Registrierung dieselbe Zeile ohne `-WhatIf` ausführen und danach `Start-Service -Name SmartPSACollector` verwenden.
+Beispiel für die administrative Windows PowerShell nach Prüfung der Vorlage. Die erste Ausführung mit `-WhatIf` zeigt die geplante Änderung. Für die Registrierung dieselbe Zeile ohne `-WhatIf` ausführen und danach `Start-Service -Name ArgusWachtCollector` verwenden.
 
 ```powershell
 $account = Get-Credential -UserName 'WACHE\svc_monitor' -Message 'Dienstkonto des lokalen Sammlers'

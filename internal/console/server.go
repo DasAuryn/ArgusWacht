@@ -46,7 +46,7 @@ var flowTemplate []byte
 //go:embed groupalarm-messenger-flow.json
 var messengerTemplate []byte
 
-//go:embed smart-psa-docker-events.service
+//go:embed arguswacht-docker-events.service
 var dockerUnit []byte
 
 // Logs accepts one complete slog.JSONHandler record per Write.
@@ -204,6 +204,7 @@ type Learning struct {
 	Mobile         *lanalarm.Hub
 	Pairing        *pairing.Hub
 	Updates        *updates.Hub
+	ServerUpdates  ServerUpdater
 	Outages        func() []policy.Outage
 	Archive        *incidents.Store
 	Store          *behavior.Store
@@ -462,6 +463,18 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			mobileSettings(w, r, learning.Mobile)
 			return
 		}
+		if r.URL.Path == "/api/server-update" {
+			if learning.ServerUpdates == nil || cfg.View().Demo {
+				reject(w, 404, "Server-Updates nicht verfügbar")
+				return
+			}
+			if actor.Role != users.Owner && actor.Role != users.Admin {
+				reject(w, 403, "Keine Berechtigung für Server-Updates")
+				return
+			}
+			serverUpdates(w, r, learning.ServerUpdates, log)
+			return
+		}
 		if r.URL.Path == "/api/updates" {
 			if !required || learning.Updates == nil || cfg.View().Demo {
 				reject(w, 404, "Client-Updates nicht verfügbar")
@@ -517,9 +530,9 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 		switch r.URL.Path {
 		case "/", "/app.css", "/app.js":
 			files.ServeHTTP(w, r)
-		case "/downloads/smart-psa-docker-events.service":
+		case "/downloads/arguswacht-docker-events.service", "/downloads/smart-psa-docker-events.service":
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.Header().Set("Content-Disposition", `attachment; filename="smart-psa-docker-events.service"`)
+			w.Header().Set("Content-Disposition", `attachment; filename="arguswacht-docker-events.service"`)
 			_, _ = w.Write(dockerUnit)
 		case "/downloads/groupalarm-messenger-flow.json":
 			w.Header().Set("Content-Type", "application/json")

@@ -1323,9 +1323,21 @@ pre {
 #clientRequest .pairingCode {
   margin-top: 18px;
 }
+#serverUpdates,
 #clientUpdates {
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
+}
+#serverUpdates > div {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+#serverUpdateState {
+  margin-left: 6px;
+  white-space: normal;
+}
+#serverUpdates p {
+  margin-top: 4px;
 }
 #clientUpdates summary,
 .updateInfo {

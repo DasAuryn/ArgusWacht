@@ -212,21 +212,7 @@ func (w setupWizard) validate(c *installation, bundle []byte) error {
 		return errors.New("Die Zentrale benötigt kein Client-ZIP")
 	}
 	if !w.container() {
-		ln, err := net.Listen("tcp", c.Server)
-		if err != nil {
-			return errors.New("Eigene erreichbare Adresse und freien Client-Port der Zentrale prüfen")
-		}
-		defer ln.Close()
-		if !ln.Addr().(*net.TCPAddr).IP.IsGlobalUnicast() {
-			return errors.New("Eine eigene Netzwerkadresse der Zentrale verwenden")
-		}
-		if c.Web != w.web {
-			admin, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(c.Web))
-			if err != nil {
-				return errors.New("Verwaltungsport ist bereits belegt")
-			}
-			admin.Close()
-		}
+		return c.checkServerPorts(w.web)
 	}
 	return nil
 }

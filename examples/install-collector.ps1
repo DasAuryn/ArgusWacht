@@ -16,13 +16,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$name = 'SmartPSACollector'
-$program = Join-Path $env:ProgramFiles 'SmartPSA\monitor.exe'
-$identity = Join-Path $env:ProgramData 'SmartPSA\identity'
-$state = Join-Path $env:ProgramData 'SmartPSA\state\group'
+$name = 'ArgusWachtCollector'
+$program = Join-Path $env:ProgramFiles 'ArgusWacht\monitor.exe'
+$identity = Join-Path $env:ProgramData 'ArgusWacht\identity'
+$state = Join-Path $env:ProgramData 'ArgusWacht\state\group'
 $port = [int] ($Server.Split(':')[-1])
 if ($port -lt 1 -or $port -gt 65535) { throw 'Invalid server port' }
-if (Get-Service -Name $name -ErrorAction SilentlyContinue) { throw 'Service already installed' }
+foreach ($existing in $name, 'SmartPSACollector') {
+    if (Get-Service -Name $existing -ErrorAction SilentlyContinue) { throw "Service already installed: $existing" }
+}
 if (-not (Test-Path -LiteralPath $program -PathType Leaf)) { throw "Missing $program" }
 foreach ($file in 'ca.pem', 'cert.pem', 'key.pem') {
     $path = Join-Path $identity $file
@@ -36,5 +38,5 @@ if ($PSCmdlet.ShouldProcess($name, 'Register collector with automatic startup'))
     if (-not [System.Diagnostics.EventLog]::SourceExists($name)) {
         New-EventLog -LogName Application -Source $name
     }
-    New-Service -Name $name -DisplayName 'Smart PSA Collector' -BinaryPathName $command -Credential $Credential -StartupType Automatic
+    New-Service -Name $name -DisplayName 'ArgusWacht Collector' -BinaryPathName $command -Credential $Credential -StartupType Automatic
 }

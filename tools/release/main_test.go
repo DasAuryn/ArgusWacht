@@ -18,13 +18,13 @@ import (
 
 func TestVersionIsSafePathAndDockerTag(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, raw := range []string{"", "v1.0.0", "v1.0.0-rc.0", "../v1.2.3-rc.4", "v1.2.3-rc.4/ex", "v1.02.3-rc.1", "v1.2.3-rc.4\nbad", "v1.2.3-rc.4\n"} {
+	for _, raw := range []string{"", "v1.0.0", "v1.0.0-beta.1", "v01.0.0", "v1.0.0-rc.0", "../v1.2.3-rc.4", "v1.2.3-rc.4/ex", "v1.02.3-rc.1", "v1.2.3-rc.4\nbad", "v1.2.3-rc.4\n"} {
 		if err := os.WriteFile("VERSION", []byte(raw), 0644); err != nil {
 			t.Fatal(err)
 		}
 		v, err := version()
-		if raw == "v1.2.3-rc.4\n" {
-			if err != nil || v != "v1.2.3-rc.4" {
+		if raw == "v1.2.3-rc.4\n" || raw == "v1.0.0" {
+			if err != nil || v != strings.TrimSpace(raw) {
 				t.Fatalf("valid version failed %q, %v", v, err)
 			}
 		} else if err == nil {

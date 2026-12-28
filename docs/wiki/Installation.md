@@ -3,19 +3,11 @@
 
 # Installation als Zentrale oder Client
 
-## Einrichtung im Browser
-
-Für einen [Release-Kandidaten](Rollout.md) das passende Paket in einen neuen, geschützten und beschreibbaren Ordner entpacken. Das Programm mit `./monitor` oder unter Windows mit `.\monitor.exe` starten. Der Befehl `monitor setup -web 8789` ermöglicht beim ersten Start einen anderen freien Port.
-
-1. Im Browser auf dem Gerät [http://127.0.0.1:8787/](http://127.0.0.1:8787/) öffnen. Mit `admin` und dem Passwort aus `arguswacht-data/private/admin-password.txt` anmelden. Bei einem Pi ohne Bildschirm die lokale Adresse beispielsweise mit `ssh -N -L 8787:127.0.0.1:8787 user@pi` zum Arbeitsplatz weiterleiten. Den Benutzernamen und Hostnamen entsprechend anpassen.
-2. Für die **Zentrale** die eigene Adresse für Sammler, den Port der Webverwaltung und den Benutzernamen des Inhabers (Owner) festlegen. Der Vorschlag ist `admin`. Bei **Client** die Adresse der Zentrale, das individuelle ZIP und die gewünschten Quellen angeben. Auf dem Mac steht die Zentrale zur Verfügung.
-3. Nach der Bestätigung startet die gewählte Rolle im Vordergrund. An der Zentrale mit dem gewählten Namen und dem Passwort der Einrichtung anmelden. Anschließend [das Passwort ändern und Benutzer anlegen](Benutzer.md). Beim Client endet die Weboberfläche. Kontakt und erste Daten in der Zentrale kontrollieren.
-
-Weitere Starts mit demselben Programm verwenden die gespeicherte Rolle. Die Webeinrichtung speichert das gesamte Verzeichnis `arguswacht-data/` neben der Programmdatei. Dieses Verzeichnis beim Update behalten. Für [Docker](../docker.md) gelten die HTTPS-Adresse und der Datenpfad im Volume.
+[Linux-Dienst aus dem Projektordner installieren](#aus-dem-quellcode-installieren) · [Laufende Zentrale öffnen](#linux-zentrale-öffnen) · [Fertiges Paket als Dienst installieren](#installation-als-systemdienst) · [Paket im Browser einrichten](#einrichtung-im-browser) · [Updates](Updates.md)
 
 ## Aus dem Quellcode installieren
 
-Auf Linux mit systemd oder macOS (jeweils AMD64 oder ARM64) im eigenen Benutzerkonto beginnen. Bei einem vorhandenen Klon reicht der letzte Befehl im Projektordner. Ein neuer Linux-Client kann die [Aufnahme direkt anfragen](#client-per-nummer-koppeln).
+**Linux mit systemd, auch Raspberry Pi.** Auf dem Linux-Rechner im eigenen Benutzerkonto beginnen. Wer das Projekt schon geklont hat, führt für eine **neue** Installation im Projektordner nur `./install.sh` aus. Für den direkten [Browserzugriff im LAN](#browserzugriff-im-lan) beim ersten Aufruf `./install.sh -web-ip 10.40.0.10` mit der eigenen privaten LAN-IP verwenden.
 
 ```sh
 git clone https://github.com/Smart-PSA-GmbH/ArgusWacht.git
@@ -23,9 +15,88 @@ cd ArgusWacht
 ./install.sh
 ```
 
-Das [Skript](../../install.sh) liest die Mindestversion aus `go.mod`. Fehlt ein passendes Go, lädt es die zur Plattform passende Version von [go.dev](https://go.dev/dl/), prüft vor dem Entpacken die hinterlegte SHA-256-Prüfsumme und installiert Go unter `~/.local/share/arguswacht/` oder `$XDG_DATA_HOME/arguswacht/`. Weitere Aufrufe verwenden diese Kopie wieder. Die systemweite Go-Installation und der Suchpfad bleiben unverändert.
+**1 Zentrale (Server)** wählen und [den Server einrichten](#zuerst-den-server-einrichten). Für einen neuen Client **2 Client** wählen und die [Aufnahme direkt anfragen](#client-per-nummer-koppeln). Der Installer erstellt das Programm, richtet den gewählten Linux-Dienst ein und startet ihn. Bei der Zentrale prüft er zusätzlich, ob die lokale Webverwaltung antwortet.
+
+**Schon installiert?** Direkt die [Linux-Zentrale öffnen](#linux-zentrale-öffnen) oder die [bestehende Installation aktualisieren](Updates.md). Im Projektordner entsteht bei diesem Installationsweg keine Datei `./monitor`. Ein weiterer Start entfällt.
+
+Das [Skript](../../install.sh) unterstützt Linux mit systemd und macOS auf AMD64 und ARM64. Es liest die Mindestversion aus `go.mod`. Fehlt ein passendes Go, lädt es die zur Plattform passende Version von [go.dev](https://go.dev/dl/), prüft vor dem Entpacken die hinterlegte SHA-256-Prüfsumme und installiert Go unter `~/.local/share/arguswacht/` oder `$XDG_DATA_HOME/arguswacht/`. Weitere Aufrufe verwenden diese Kopie wieder. Die systemweite Go-Installation und der Suchpfad bleiben unverändert.
 
 Für den ersten Build braucht ihr Internetzugriff auf die Go-Module. Bei fehlenden Download-Werkzeugen bietet das Skript unter Linux im Terminal die Installation über APT oder DNF an. Startet das Skript ohne vorangestelltes `sudo`. Nach dem Build ruft es den Dienstassistenten selbst mit `sudo` auf. Für eine Installation im eigenen Benutzerkonto ohne Dienst `./install.sh --no-service` verwenden.
+
+## Installation als Systemdienst
+
+Mit einem **fertigen Paket** das Archiv in einen administrativ geschützten Ordner entpacken und das Terminal dort öffnen. Für eine neue Installation auf Linux und macOS `sudo ./monitor install` verwenden. Beim [Aufruf aus dem Quellcode](#aus-dem-quellcode-installieren) übernimmt `./install.sh` diesen Schritt bereits. Unter Windows eine administrative PowerShell öffnen und `.\monitor.exe install` aufrufen. Ohne Dienst reicht `./monitor install` oder `.\monitor.exe install` aus einem normalen Benutzerkonto. Für den manuellen Build mit vorhandenem Go vorab `go build -trimpath -o monitor .` bzw. `go build -trimpath -o monitor.exe .` ausführen.
+
+| Rolle | Aufgabe | Plattformen |
+| --- | --- | --- |
+| **1 Server** | Webverwaltung, Freigaben, Verhaltensanalyse, Alarmregeln, GroupAlarm-Alarm und Messenger | Linux einschließlich Raspberry Pi mit 64-Bit-Linux, Windows, macOS |
+| **2 Client** | Ein Dienst liest die freigegebenen Quellen dieses Rechners und meldet sie an die Zentrale | Linux einschließlich Raspberry Pi mit 64-Bit-Linux, Windows |
+
+Wer ohne Client überwachen möchte, richtet nach Schritt 3 der [Servereinrichtung](#zuerst-den-server-einrichten) den [Direktzugriff per SSH](SSH.md) ein und fährt mit Schritt 5 fort.
+
+## Zuerst den Server einrichten
+
+Der Terminal-Installer legt den Inhaber der Webverwaltung standardmäßig als `admin` an. Für einen eigenen Namen den Assistenten mit `./install.sh -owner leitung` oder aus einem fertigen Linux-Paket mit `sudo ./monitor install -owner leitung` starten. Die Option gilt nur für die Zentrale. Bei einem bereits belegten Webport zusätzlich etwa `-web 8789` angeben.
+
+1. **1 Zentrale (Server)** wählen. Die eigene feste LAN-IP oder einen DNS-Namen eingeben, zum Beispiel `10.40.0.10` oder `zentrale.wache.example:9443`. Der Name muss am Server auf eine eigene Netzwerkadresse zeigen. Clients müssen diese Adresse erreichen können. Genau dieser Name oder diese IP steht im neuen Zertifikat. Ohne Portangabe gilt TCP 9443.
+2. **Dienstkonto** und einen neuen Installationsordner wählen. Bei Auswahl eines Dienstkontos startet der Installer unter Linux den Systemdienst automatisch. Unter macOS und Windows den ausgegebenen Startbefehl verwenden. Ohne Dienst im **neuen Ordner** `./monitor start` oder `.\monitor.exe start` ausführen. Die Konfiguration liegt neben dem installierten Programm in `installation.json`. Die Installation kontaktiert keine Clients und startet keine Überwachung.
+3. Die [Linux-Zentrale öffnen](#linux-zentrale-öffnen) oder unter Windows und macOS am Server die [lokale Webverwaltung](http://127.0.0.1:8787/) aufrufen. Mit dem angezeigten Namen und dem zufällig erzeugten Passwort aus `private/admin-password.txt` im Installationsordner anmelden. Unter **Benutzer → Mein Konto** das [Erstpasswort ändern](Benutzer.md).
+4. Unter **Server → Neue Clientanfragen zulassen** die [direkte Aufnahme](#neuen-rechner-direkt-anmelden) ermöglichen. Alternativ unter **Server → Server hinzufügen** den Zielrechner mit passendem Betriebssystem anlegen. **Lokaler Sammler mit Zertifikat (Client)** wählen und die gewünschten Quellen markieren. Unter **Einrichten** die [Kopplung starten](#client-per-nummer-koppeln). Als Alternative unter **Alternativ mit Zertifikat-ZIP einrichten** die Serveradresse ablesen und **Zertifikat erstellen und herunterladen** wählen.
+5. [Alarmregeln](Alarmregeln.md) und [GroupAlarm](GroupAlarm.md) auf dem Server konfigurieren. Die beiden HTTPS-Trigger für Alarm und Messenger bleiben bei der Erstinstallation ausgeschaltet. Auf dem Server läuft die adaptive Analyse. Für den [Hybridbetrieb](Ereignis-Transformer.md#hybridbetrieb) vor dem Start die geprüften Dateien `private/model.json` und `private/training.txt` für das Dienstkonto lesbar bereitstellen. Jede Datei funktioniert auch einzeln.
+
+## Linux-Zentrale öffnen
+
+Nach der Erfolgsmeldung läuft die Zentrale bereits als Dienst. Direkt **auf der Zentrale** [http://127.0.0.1:8787/](http://127.0.0.1:8787/) öffnen. Auf einem anderen Rechner zeigt `127.0.0.1` auf diesen Rechner selbst. Für den Zugriff vom Arbeitsplatz aus die [HTTPS-Adresse im LAN](#browserzugriff-im-lan) verwenden.
+
+Das Erstpasswort auf der Zentrale im Terminal anzeigen. Bei eigenem Installationsordner gilt der vom Installer angezeigte Pfad.
+
+| Installation | Erstpasswort im Standardordner |
+| --- | --- |
+| `arguswacht-server.service` | `sudo cat /opt/arguswacht-server/private/admin-password.txt` |
+| Älterer Dienst `smart-psa-server.service` | `sudo cat /opt/smart-psa-server/private/admin-password.txt` |
+
+Mit dem gewählten Inhabernamen, standardmäßig `admin`, anmelden und unter **Benutzer → Mein Konto** das [Passwort ändern](Benutzer.md#eigenes-passwort-ändern). Nach einem Passwortwechsel gilt das neue Passwort. Bei verlorenem Zugang hilft der [lokale Passwort-Reset](Benutzer.md#passwort-zurücksetzen).
+
+Antwortet die Zentrale auch lokal nicht, zuerst [Dienststatus und Protokoll prüfen](Betrieb.md#linux-zentrale-startet-immer-wieder).
+
+## Browserzugriff im LAN
+
+Die Linux-Zentrale bietet mit `-web-ip` zusätzlich zum lokalen HTTP-Zugang eine HTTPS-Adresse im LAN an. Am Arbeitsplatz reicht ein Browser.
+
+1. Eine feste private IP für die Zentrale vorsehen, beispielsweise per DHCP-Reservierung. Im Beispiel ist das `10.40.0.10`. Diese Adresse in den Befehlen durch die eigene Server-IP ersetzen. Die Firewall für TCP 8787 auf das Verwaltungsnetz beschränken.
+2. Als Serveradresse für Clients zum Beispiel `zentrale.wache.example:9443` verwenden. Der Name muss auf der Zentrale und am Arbeitsplatz auf die reservierte IP zeigen. Der Server übernimmt ihn bei der Installation ins Zertifikat. Bei einer vorhandenen Zentrale den dort eingetragenen Namen beibehalten.
+3. Im Projektordner auf der Zentrale **einen** der folgenden Befehle wählen. Bei einer bestehenden Installation vorher [Sicherung und Update vorbereiten](Updates.md#linux-zentrale-aktualisieren).
+
+| Situation | Befehl |
+| --- | --- |
+| Neue Zentrale mit systemd | `./install.sh -web-ip 10.40.0.10` |
+| Bestehender Linux-Dienst im Standardordner | `./install.sh --update-server -web-ip 10.40.0.10` |
+
+Das Update ersetzt das Programm. Ein laufender Prozess übernimmt die Änderung beim nächsten Dienststart. Wenn systemd bereits automatisch neue Startversuche unternimmt, den nächsten Versuch abwarten.
+
+Die vom Installer ausgegebene HTTPS-Adresse öffnen, im Beispiel `https://zentrale.wache.example:8787/`. Steht im Zertifikat die IP statt eines DNS-Namens, die angezeigte IP-Adresse verwenden. **Vor der ersten Anmeldung** den SHA-256-Fingerabdruck des Serverzertifikats in den Zertifikatsdetails des Browsers mit der Ausgabe auf der Zentrale vergleichen. Bei Abweichungen die Verbindung abbrechen. Name und Fingerabdruck lassen sich auf der Zentrale auch nachträglich anzeigen. Für ältere Installationen `/opt/smart-psa-server` als Ordner verwenden.
+
+```sh
+sudo openssl x509 -in /opt/arguswacht-server/private/server/cert.pem -noout -subject -ext subjectAltName -fingerprint -sha256
+```
+
+**Optional per SSH.** Ist ausschließlich der lokale Webzugang eingerichtet und besteht bereits ein SSH-Zugang, kann der Arbeitsplatz diesen weiterleiten. Den folgenden Befehl am Arbeitsplatz ausführen und `benutzer@server` durch das eigene SSH-Ziel ersetzen.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18787:127.0.0.1:8787 benutzer@server
+```
+
+Das Terminal offen lassen und am Arbeitsplatz [http://127.0.0.1:18787/](http://127.0.0.1:18787/) öffnen. Strg+C beendet die Weiterleitung.
+
+## Einrichtung im Browser
+
+Für die interaktive Einrichtung **ohne Systemdienst** aus einem [Release-Kandidaten](Rollout.md) das passende Paket in einen neuen, geschützten und beschreibbaren Ordner entpacken. Dort den Assistenten mit `./monitor setup` oder unter Windows mit `.\monitor.exe setup` starten. Der Befehl `./monitor setup -web 8789` ermöglicht beim ersten Start einen anderen freien Port.
+
+1. Im Browser auf dem Gerät [http://127.0.0.1:8787/](http://127.0.0.1:8787/) öffnen. Mit `admin` und dem Passwort aus `arguswacht-data/private/admin-password.txt` anmelden. Bei Bedarf die [optionale SSH-Weiterleitung](#browserzugriff-im-lan) verwenden.
+2. Für die **Zentrale** die eigene Adresse für Sammler, den Port der Webverwaltung und den Benutzernamen des Inhabers (Owner) festlegen. Der Vorschlag ist `admin`. Bei **Client** die Adresse der Zentrale, das individuelle ZIP und die gewünschten Quellen angeben. Auf dem Mac steht die Zentrale zur Verfügung.
+3. Nach der Bestätigung startet die gewählte Rolle im Vordergrund. An der Zentrale mit dem gewählten Namen und dem Passwort der Einrichtung anmelden. Anschließend [das Passwort ändern und Benutzer anlegen](Benutzer.md). Beim Client endet die Weboberfläche. Kontakt und erste Daten in der Zentrale kontrollieren.
+
+Weitere Starts mit demselben Programm verwenden die gespeicherte Rolle. Die Webeinrichtung speichert das gesamte Verzeichnis `arguswacht-data/` neben der Programmdatei. Dieses Verzeichnis beim Update behalten. Für [Docker](../docker.md) gelten die HTTPS-Adresse und der Datenpfad im Volume.
 
 ## Client per Nummer koppeln
 
@@ -55,30 +126,9 @@ Die Zentrale speichert das öffentliche Clientzertifikat. Bei **Client neu koppe
 
 ### Linux-Client für SSH, sudo und die Diensteliste
 
-Im Projektordner `./install.sh -sources native` aufrufen. **2 Client** wählen, die Adresse der Zentrale eingeben und bei geöffneter Freigabe den ZIP-Pfad mit Enter überspringen. Für einen bestehenden Server die Kopplungsadresse einfügen. Für den ZIP-Weg die Serveradresse mit Port und danach den vollständigen Pfad zur ungeöffneten ZIP-Datei eingeben, etwa `/home/benutzer/identity-wache-1.zip`. Die Quellenauswahl ist damit erledigt. **1 Eigenes Dienstkonto** wählen und den vorgeschlagenen Ordner bestätigen. Der Installer startet den Client und prüft den Dienststatus. Bei Bedarf zeigt `systemctl status smart-psa-client.service --no-pager` Details an.
+Im Projektordner `./install.sh -sources native` aufrufen. **2 Client** wählen, die Adresse der Zentrale eingeben und bei geöffneter Freigabe den ZIP-Pfad mit Enter überspringen. Für einen bestehenden Server die Kopplungsadresse einfügen. Für den ZIP-Weg die Serveradresse mit Port und danach den vollständigen Pfad zur ungeöffneten ZIP-Datei eingeben, etwa `/home/benutzer/identity-wache-1.zip`. Die Quellenauswahl ist damit erledigt. **1 Eigenes Dienstkonto** wählen und den vorgeschlagenen Ordner bestätigen. Der Installer startet den Client und prüft den Dienststatus. Bei Bedarf zeigt `systemctl status arguswacht-client.service --no-pager` Details an. Bei älteren Installationen `smart-psa-client.service` verwenden.
 
 In der Zentrale **Systemanmeldungen** aktivieren und unter **Server → Einrichten** den Kontakt kontrollieren. Weitere Hinweise zu [Quellen und Leserechten](#dann-die-clients-verbinden) beachten.
-
-## Installation als Systemdienst
-
-Mit einem **fertigen Programm** für eine neue Installation auf Linux und macOS `sudo ./monitor install` verwenden. Das Skript `./install.sh` übernimmt diesen Schritt bereits. Unter Windows eine administrative PowerShell öffnen und `.\monitor.exe install` aufrufen. Ohne Dienst reicht `./monitor install` oder `.\monitor.exe install` aus einem normalen Benutzerkonto. Für den manuellen Build mit vorhandenem Go vorab `go build -trimpath -o monitor .` bzw. `go build -trimpath -o monitor.exe .` ausführen.
-
-| Rolle | Aufgabe | Plattformen |
-| --- | --- | --- |
-| **1 Server** | Webverwaltung, Freigaben, Verhaltensanalyse, Alarmregeln, GroupAlarm-Alarm und Messenger | Linux einschließlich Raspberry Pi mit 64-Bit-Linux, Windows, macOS |
-| **2 Client** | Ein Dienst liest die freigegebenen Quellen dieses Rechners und meldet sie an die Zentrale | Linux einschließlich Raspberry Pi mit 64-Bit-Linux, Windows |
-
-Wer ohne Client überwachen möchte, richtet nach Schritt 3 den [Direktzugriff per SSH](SSH.md) ein und fährt mit Schritt 5 fort.
-
-## Zuerst den Server einrichten
-
-Der Terminal-Installer legt den Inhaber der Webverwaltung standardmäßig als `admin` an. Für einen eigenen Namen den Assistenten mit `./monitor install -owner leitung` bzw. `./install.sh -owner leitung` starten. Die Option gilt nur für die Zentrale. Bei einem bereits belegten Webport zusätzlich etwa `-web 8789` angeben.
-
-1. **Server** wählen. Die eigene feste LAN-IP oder einen DNS-Namen eingeben, zum Beispiel `10.40.0.10` oder `zentrale.wache.example:9443`. Der Name muss am Server auf eine eigene Netzwerkadresse zeigen. Clients müssen diese Adresse erreichen können. Genau dieser Name oder diese IP steht im neuen Zertifikat. Ohne Portangabe gilt TCP 9443.
-2. **Dienstkonto** und einen neuen Installationsordner wählen. Unter Linux startet der Installer den Systemdienst automatisch. Unter macOS und Windows den ausgegebenen Startbefehl verwenden. Ohne Dienst im **neuen Ordner** `./monitor start` oder `.\monitor.exe start` ausführen. Die Konfiguration liegt neben dem installierten Programm in `installation.json`. Die Installation kontaktiert keine Clients und startet keine Überwachung.
-3. Am Server die [lokale Webverwaltung](http://127.0.0.1:8787/) öffnen. Mit dem angezeigten Namen und dem zufällig erzeugten Passwort aus `private/admin-password.txt` im Installationsordner anmelden. Unter **Benutzer → Mein Konto** das [Erstpasswort ändern](Benutzer.md).
-4. Unter **Server → Neue Clientanfragen zulassen** die [direkte Aufnahme](#neuen-rechner-direkt-anmelden) ermöglichen. Alternativ unter **Server → Server hinzufügen** den Zielrechner mit passendem Betriebssystem anlegen. **Lokaler Sammler mit Zertifikat (Client)** wählen und die gewünschten Quellen markieren. Unter **Einrichten** die [Kopplung starten](#client-per-nummer-koppeln). Als Alternative unter **Alternativ mit Zertifikat-ZIP einrichten** die Serveradresse ablesen und **Zertifikat erstellen und herunterladen** wählen.
-5. [Alarmregeln](Alarmregeln.md) und [GroupAlarm](GroupAlarm.md) auf dem Server konfigurieren. Die beiden HTTPS-Trigger für Alarm und Messenger bleiben bei der Erstinstallation ausgeschaltet. Auf dem Server läuft die adaptive Analyse. Für den [Hybridbetrieb](Ereignis-Transformer.md#hybridbetrieb) vor dem Start die geprüften Dateien `private/model.json` und `private/training.txt` für das Dienstkonto lesbar bereitstellen. Jede Datei funktioniert auch einzeln.
 
 ## Dann die Clients verbinden
 
@@ -91,10 +141,20 @@ Der Terminal-Installer legt den Inhaber der Webverwaltung standardmäßig als `a
 
 Die interaktive Installation mit Administratorrechten schlägt **1 Eigenes Dienstkonto** vor. **2 Bestehendes Dienstkonto** ist für vorbereitete Lesekonten gedacht. **0 Ohne Dienst** installiert das Programm in einem neuen Ordner. Das Betriebssystemkonto ist unabhängig von den [Benutzern der Webverwaltung](Benutzer.md). Ein vorhandenes Konto wird bei der Neuanlage unter Linux oder macOS nicht übernommen.
 
-- **Linux mit systemd** verwendet `/opt/smart-psa-server` oder `/opt/smart-psa-client`. Die Neuanlage über [useradd](https://man7.org/linux/man-pages/man8/useradd.8.html) ergibt ein Systemkonto mit demselben Namen wie der Dienst, ohne Homeverzeichnis und mit `nologin`. Nur der Client mit `native` erhält über seine systemd-Unit Zugriff auf das Systemjournal. Für unterstützte vorhandene Logdateien versucht das Skript beim neuen Konto gezielt [Leserechte per ACL](https://man7.org/linux/man-pages/man1/setfacl.1.html) zu setzen. Für eigene ACLs und nicht von root kontrollierte Verzeichnisse gibt es einen Prüfhinweis. Bei beiden Dienstkonto-Optionen lädt der Installer die systemd-Konfiguration neu, aktiviert `smart-psa-server.service` oder `smart-psa-client.service` für den Systemstart, startet den Dienst und prüft, ob er läuft.
-- **Docker unter Linux** setzt eine laufende Docker Engine mit `/usr/bin/docker` und lokalem Socket voraus. Bei gewählter Docker-Quelle und fehlendem Export installiert der Assistent die benötigten Pakete `acl`, `logrotate` und `util-linux` bei Bedarf über APT oder DNF. Er richtet die Logrotation ein, aktiviert und startet `smart-psa-docker-events.service` und prüft den Dienststatus. Der separate Exportdienst läuft mit erhöhten Rechten. Das Clientkonto liest die Exportdatei ohne Mitgliedschaft in der Docker-Gruppe. Vorhandene eigene Exporte bleiben erhalten. Scheitert die Einrichtung des Exports, startet der Client trotzdem. [Docker-Export nachholen](#linux-clientdienst-reparieren).
-- **Windows mit Windows PowerShell 5.1** verwendet unter `%ProgramFiles%` den Ordner `SmartPSA-server` oder `SmartPSA-client`. Die Windows-Skriptrichtlinie muss das lokale Registrierungsskript erlauben. Die Standardwahl verwendet ein [virtuelles Windows-Dienstkonto](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-service-accounts) namens `NT SERVICE\SmartPSAServer` bzw. `NT SERVICE\SmartPSACollector`. Nur beim neuen Clientkonto mit `native` richtet der Assistent die Mitgliedschaft in der lokalen Gruppe [Event Log Readers](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-groups#event-log-readers) ein. Auf Domänencontrollern die Rechte manuell vergeben. Für vorhandene Exportdateien erhält das neue Clientkonto Leserechte. Docker erfordert hier einen laufenden Export nach `C:\ProgramData\SmartPSA\docker.jsonl`. Für bestehende Konten `DOMÄNE\Benutzer` im Anmeldedialog wählen und **Anmelden als Dienst** sowie Leserechte vorbereiten. Nach der Registrierung `Start-Service -Name SmartPSAServer` bzw. `Start-Service -Name SmartPSACollector` verwenden. Beim nächsten Systemstart startet der Dienst automatisch.
-- **macOS** unterstützt die Serverrolle. Die Dienstinstallation unter `/Library/SmartPSA` verwendet ein lokales Standardkonto. Bei Neuanlage fragt macOS nach dem Passwort für `smartpsaserver` und nach der Freigabe. Die Registrierung erfolgt als LaunchDaemon `de.smart-psa.server`. Zum Start `sudo /bin/launchctl bootstrap system /Library/LaunchDaemons/de.smart-psa.server.plist` ausführen oder den nächsten Systemstart abwarten.
+Bei Neuinstallationen mit dem korrigierten Installer gelten folgende Namen und Standardordner.
+
+- **Linux mit systemd** verwendet `/opt/arguswacht-server` oder `/opt/arguswacht-client`. Die Neuanlage über [useradd](https://man7.org/linux/man-pages/man8/useradd.8.html) ergibt ein Systemkonto mit demselben Namen wie der Dienst, ohne Homeverzeichnis und mit `nologin`. Nur der Client mit `native` erhält über seine systemd-Unit Zugriff auf das Systemjournal. Für unterstützte vorhandene Logdateien versucht das Skript beim neuen Konto gezielt [Leserechte per ACL](https://man7.org/linux/man-pages/man1/setfacl.1.html) zu setzen. Für eigene ACLs und nicht von root kontrollierte Verzeichnisse gibt es einen Prüfhinweis. Bei beiden Dienstkonto-Optionen lädt der Installer die systemd-Konfiguration neu, aktiviert `arguswacht-server.service` oder `arguswacht-client.service` für den Systemstart, startet den Dienst und prüft, ob er läuft.
+- **Docker unter Linux** setzt eine laufende Docker Engine mit `/usr/bin/docker` und lokalem Socket voraus. Bei gewählter Docker-Quelle und fehlendem Export installiert der Assistent die benötigten Pakete `acl`, `logrotate` und `util-linux` bei Bedarf über APT oder DNF. Er richtet die Logrotation ein, aktiviert und startet `arguswacht-docker-events.service` und prüft den Dienststatus. Der separate Exportdienst läuft mit erhöhten Rechten. Das Clientkonto liest die Exportdatei ohne Mitgliedschaft in der Docker-Gruppe. Vorhandene eigene Exporte bleiben erhalten. Scheitert die Einrichtung des Exports, startet der Client trotzdem. [Docker-Export nachholen](#linux-clientdienst-reparieren).
+- **Windows mit Windows PowerShell 5.1** verwendet unter `%ProgramFiles%` den Ordner `ArgusWacht-server` oder `ArgusWacht-client`. Die Windows-Skriptrichtlinie muss das lokale Registrierungsskript erlauben. Die Standardwahl verwendet ein [virtuelles Windows-Dienstkonto](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-service-accounts) namens `NT SERVICE\ArgusWachtServer` bzw. `NT SERVICE\ArgusWachtCollector`. Nur beim neuen Clientkonto mit `native` richtet der Assistent die Mitgliedschaft in der lokalen Gruppe [Event Log Readers](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-groups#event-log-readers) ein. Auf Domänencontrollern die Rechte manuell vergeben. Für vorhandene Exportdateien erhält das neue Clientkonto Leserechte. Docker erfordert hier einen laufenden Export nach `C:\ProgramData\SmartPSA\docker.jsonl`. Für bestehende Konten `DOMÄNE\Benutzer` im Anmeldedialog wählen und **Anmelden als Dienst** sowie Leserechte vorbereiten. Nach der Registrierung `Start-Service -Name ArgusWachtServer` bzw. `Start-Service -Name ArgusWachtCollector` verwenden. Beim nächsten Systemstart startet der Dienst automatisch.
+- **macOS** unterstützt die Serverrolle. Die Dienstinstallation unter `/Library/ArgusWacht` verwendet ein lokales Standardkonto. Bei Neuanlage fragt macOS nach dem Passwort für `arguswachtserver` und nach der Freigabe. Die Registrierung erfolgt als LaunchDaemon `de.arguswacht.server`. Zum Start `sudo /bin/launchctl bootstrap system /Library/LaunchDaemons/de.arguswacht.server.plist` ausführen oder den nächsten Systemstart abwarten.
+
+**Ältere Installationen** behalten Dienst, Konto und Ordner auch beim [Update](Updates.md).
+
+| System | Bisherige Dienstnamen | Bisherige Standardordner |
+| --- | --- | --- |
+| Linux | `smart-psa-server.service`, `smart-psa-client.service`, optional `smart-psa-docker-events.service` | `/opt/smart-psa-server`, `/opt/smart-psa-client` |
+| Windows | `SmartPSAServer`, `SmartPSACollector` | `%ProgramFiles%\SmartPSA-server`, `%ProgramFiles%\SmartPSA-client` |
+| macOS | `de.smart-psa.server` | `/Library/SmartPSA` |
 
 Bei einem Abbruch nach der Kontoanlage können Konto, Dienst oder einzelne Rechte bereits bestehen. Die ausgegebene Meldung prüfen. Der Installer löscht keine vorhandenen Benutzer oder Dienste. Nur ein vertrauenswürdiges Programm in einem administrativ geschützten Verzeichnis für die systemweite Installation verwenden.
 
@@ -104,7 +164,7 @@ Unter [Client-Updates über die Zentrale](Rollout.md#client-updates-über-die-ze
 
 ## Linux-Clientdienst reparieren
 
-Ist der Client bereits unter `/opt/smart-psa-client` als systemd-Dienst registriert, lässt sich die Einrichtung auch nach einer älteren Installation abschließen. Dazu im aktualisierten Projektordner auf dem Client ausführen.
+Ist der Client als systemd-Dienst unter `/opt/arguswacht-client` oder dem älteren Pfad `/opt/smart-psa-client` registriert, lässt sich die Einrichtung nachholen. Dazu im aktualisierten Projektordner auf dem Client ausführen.
 
 ```sh
 ./install.sh --repair
@@ -116,19 +176,19 @@ Unter **Server → Einrichten** den Kontakt und den Zustand der gewählten Quell
 
 ## Linux-Clientdienst entfernen
 
-Zuerst die Überwachung dieses Rechners in der Zentrale ausschalten, damit die Wartung keinen Ausfallalarm auslöst. Für den unter `/opt/smart-psa-client` eingerichteten systemd-Dienst im Projektordner ausführen.
+Zuerst die Überwachung dieses Rechners in der Zentrale ausschalten, damit die Wartung keinen Ausfallalarm auslöst. Für den systemd-Dienst mit Standardordner `/opt/arguswacht-client` oder dem älteren Pfad `/opt/smart-psa-client` im Projektordner ausführen.
 
 ```sh
 ./install.sh --uninstall
 ```
 
-Nach Bestätigung stoppt und deaktiviert das Skript `smart-psa-client.service`. Die Dienstdatei und der Installationsordner einschließlich Zertifikaten und Lesepositionen werden in ein neues, nur für root zugängliches Verzeichnis unter `/opt/smart-psa-client-backup.*` verschoben. Den ausgegebenen Pfad aufbewahren. Die Sicherung enthält den privaten Schlüssel. Fehlt die Dienstdatei bereits, bleibt ein eventuell vorhandener Installationsordner unverändert. Für die Deinstallation ist kein Go erforderlich.
+Nach Bestätigung stoppt und deaktiviert das Skript den vorhandenen Dienst `arguswacht-client.service` oder `smart-psa-client.service`. Die Dienstdatei und der Installationsordner einschließlich Zertifikaten und Lesepositionen werden in ein neues, nur für root zugängliches Verzeichnis unter `/opt/arguswacht-client-backup.*` bzw. `/opt/smart-psa-client-backup.*` verschoben. Den ausgegebenen Pfad aufbewahren. Die Sicherung enthält den privaten Schlüssel. Fehlt die Dienstdatei bereits, bleibt ein eventuell vorhandener Installationsordner unverändert. Für die Deinstallation ist kein Go erforderlich.
 
-Das Dienstkonto und bestehende Dateirechte bleiben erhalten. Bei erneuter Einrichtung **2 Bestehendes Dienstkonto** auswählen und den bisherigen Kontonamen angeben, standardmäßig `smart-psa-client`. Ein separater Docker-Exportdienst läuft unabhängig weiter. Bei dauerhafter Außerbetriebnahme auch den Zugang in der Zentrale widerrufen und verbleibende Rechte, Sicherungen und Exporte prüfen.
+Das Dienstkonto und bestehende Dateirechte bleiben erhalten. Bei erneuter Einrichtung **2 Bestehendes Dienstkonto** auswählen und den bisherigen Kontonamen angeben, standardmäßig `arguswacht-client` oder bei älteren Installationen `smart-psa-client`. Ein separater Docker-Exportdienst läuft unabhängig weiter. Bei dauerhafter Außerbetriebnahme auch den Zugang in der Zentrale widerrufen und verbleibende Rechte, Sicherungen und Exporte prüfen.
 
 ## Vorgaben für die Installation
 
-Mit `-role` entfallen die Fragen nach Rolle, Adresse und Ordner. Dann ist `-account none` voreingestellt. Für die Dienstregistrierung `-account new` oder `-account existing` angeben. Betriebssystemdialoge können weiterhin erforderlich sein. Beispiele für Linux mit zwei getrennten Rechnern und einer bereits ausgestellten ZIP-Datei auf dem Client folgen.
+Mit `-role` entfallen die Fragen nach Rolle, Adresse und Ordner. Dann ist `-account none` voreingestellt. Für die Dienstregistrierung `-account new` oder `-account existing` angeben. Betriebssystemdialoge können weiterhin erforderlich sein. Die folgenden Beispiele gelten für entpackte Linux-Pakete auf zwei getrennten Rechnern und eine bereits ausgestellte ZIP-Datei auf dem Client.
 
 ```sh
 sudo ./monitor install -role server -server 10.40.0.10 -account new

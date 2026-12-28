@@ -18,6 +18,7 @@ import (
 
 	"feuerwache.local/monitor/internal/identity"
 	"feuerwache.local/monitor/internal/policy"
+	"feuerwache.local/monitor/internal/serverupdate"
 	"feuerwache.local/monitor/internal/updates"
 )
 
@@ -56,8 +57,6 @@ func runInstallation(ctx context.Context, root string, windowsService bool, out 
 		return err
 	}
 	start := func(ctx context.Context, out io.Writer, ready func()) error {
-		state := filepath.Join(root, "state")
-		private := filepath.Join(root, "private")
 		if c.Role == "client" {
 			group := installedGroup(root, c)
 			log := slog.New(slog.NewJSONHandler(out, nil))
@@ -73,15 +72,58 @@ func runInstallation(ctx context.Context, root string, windowsService bool, out 
 			return updates.Run(ctx, root, c.Server, tlsConfig, strings.TrimSpace(versionFile), build, log, ready,
 				func(ctx context.Context, signal func()) error { return group.run(ctx, log, signal) })
 		}
-		command := []string{"serve", "-config", "", "-listen", c.Server, "-web", strconv.Itoa(c.Web),
-			"-identity", filepath.Join(private, "server"), "-state", state}
-		command = optionalInputs(command, private)
-		return runCommand(ctx, command, out, &installedServer{owner: c.Owner, ready: ready})
+		enabled := !isAdministrator() && serverupdate.Supported(runtime.GOOS, runtime.GOARCH)
+		serve := func(ctx context.Context, signal func()) error {
+			return runNativeServer(ctx, root, c, out, signal, enabled)
+		}
+		if !enabled {
+			return serve(ctx, ready)
+		}
+		return serverupdate.Run(ctx, root, strings.TrimSpace(versionFile), out, ready, serve)
 	}
 	if windowsService {
 		return runInstalledWindows(c.Role, start)
 	}
 	return start(ctx, out, func() {})
+}
+
+// A signed worker serves the same installation, without nesting supervisors.
+func updatedServer(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) != 1 || !filepath.IsAbs(args[0]) || isAdministrator() {
+		return errors.New("Nur für eine verwaltete Zentrale ohne Administratorrechte")
+	}
+	root := args[0]
+	c, err := loadInstallation(root, runtime.GOOS)
+	if err != nil || c.Role != "server" {
+		return errors.New("Serverinstallation prüfen")
+	}
+	return runNativeServer(ctx, root, c, os.Stderr, func() { fmt.Fprintln(out, "ARGUSWACHT_READY") }, true)
+}
+
+func runNativeServer(ctx context.Context, root string, c installation, out io.Writer, ready func(), updatesEnabled bool) error {
+	private := filepath.Join(root, "private")
+	command := []string{"serve", "-config", "", "-listen", c.Server, "-web", strconv.Itoa(c.Web),
+		"-identity", filepath.Join(private, "server"), "-state", filepath.Join(root, "state")}
+	command = optionalInputs(command, private)
+	webIP, err := installedWebIP(private)
+	if err != nil {
+		return err
+	}
+	server := &installedServer{owner: c.Owner, ready: ready, webIP: webIP}
+	if updatesEnabled {
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		ctx = runCtx
+		updater, err := serverupdate.Open(ctx, root, strings.TrimSpace(versionFile), stop)
+		if err != nil {
+			fmt.Fprintln(out, "Server-Updates deaktiviert. Datenordner und Zugriffsrechte prüfen.")
+		} else {
+			defer updater.Close()
+			server.updater = updater
+			server.ready = func() { ready(); updater.Start() }
+		}
+	}
+	return runCommand(ctx, command, out, server)
 }
 
 // Set for native builds prepared by the release publisher.

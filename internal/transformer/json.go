@@ -65,7 +65,8 @@ type modelFile struct {
 
 func (m *Model) architecture() architecture {
 	return architecture{
-		Name: m.Name(), Layers: 1, Window: Window, Width: Width, Heads: Heads, Hidden: Hidden,
+		// Keep the on-disk architecture identifier compatible with existing weights.
+		Name: "Smart PSA Event Transformer", Layers: 1, Window: Window, Width: Width, Heads: Heads, Hidden: Hidden,
 		Causal: true, Activation: "tanh", Precision: "float64", Layout: "row-major",
 	}
 }

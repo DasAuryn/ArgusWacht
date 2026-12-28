@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 [Unit]
-Description=Smart PSA Docker container event export
+Description=ArgusWacht Docker container event export
 After=docker.service
 ConditionPathExists=/var/log/smart-psa/docker.jsonl
 ConditionPathIsSymbolicLink=!/var/log/smart-psa/docker.jsonl

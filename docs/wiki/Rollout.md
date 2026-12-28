@@ -5,6 +5,14 @@
 
 Ein Release-Kandidat (RC) dient der Abnahme auf den vorgesehenen Geräten. Zunächst eine isolierte Zentrale mit Testdaten einrichten. Für den ersten Test keine produktiven Trigger-URLs, Konten oder Client-Zertifikate verwenden. Die Freigabe für den Betrieb erfolgt erst nach der Prüfung vor Ort.
 
+## Veröffentlichung über GitHub
+
+Nach dem Merge in `main` liest die Action **Publish signed server release** die Datei [VERSION](../../VERSION). Für eine neue Veröffentlichung die Nummer im selben Pull Request erhöhen, etwa von `v0.1.0-rc.4` auf `v0.1.0-rc.5` oder zur stabilen Version `v0.1.0`. Ein vorhandener Tag bleibt unverändert. Bei einem Fehler das Protokoll prüfen und die Action für den betroffenen Stand erneut starten, sofern der Tag noch frei ist.
+
+Die Action prüft den Quellcode und veröffentlicht native Archive, die Compose-Vorlage, Prüfsummen, ein Manifest und fünf signierte Serverprogramme unter [Releases](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases). Versionen mit `-rc.N` erscheinen als Vorabversion. Für die manuelle Installation das Archiv der eigenen Plattform wählen. Die Dateien `arguswacht-server-…` und die gleichnamigen JSON-Dateien nutzt die [Webverwaltung der Zentrale](Updates.md#zentrale-über-die-weboberfläche-aktualisieren). Docker-Images und mobile Apps haben eigene Build-Schritte.
+
+Die Signatur der Serverprogramme wird mit dem eingebetteten öffentlichen Schlüssel geprüft. Der zugehörige private Schlüssel liegt im GitHub-Environment `server-releases` als `ARGUSWACHT_SERVER_SIGNING_SEED`. Den Zugriff auf `main` und Änderungen am Veröffentlichungsworkflow beschränken. Ein Wechsel dieses Schlüssels erfordert einen geplanten Übergang für bereits installierte Zentralen. Die bestehenden Signaturschlüssel der Client-Pakete bleiben getrennt.
+
 ## Passendes Paket wählen
 
 Die Dateinamen beginnen mit `arguswacht-<Version>-`. Jede neue Kandidatenversion erhält eine eigene Nummer in `VERSION`.
@@ -41,7 +49,7 @@ Get-FileHash -Algorithm SHA256 -Path .\arguswacht-*-windows-amd64.zip
 
 ## Erster Start
 
-1. **Zentrale.** Bei [Docker](../docker.md) die private Host-IP setzen und im Assistenten **Zentrale** wählen. Nativ die ZIP- oder TAR-Datei in einen geschützten Ordner entpacken und `./monitor` bzw. `.\monitor.exe` starten. Die [Webeinrichtung](Installation.md#einrichtung-im-browser) speichert die Rolle dauerhaft. Für einen Systemdienst von Beginn an [die Dienstinstallation](Installation.md#zuerst-den-server-einrichten) verwenden.
+1. **Zentrale.** Bei [Docker](../docker.md) die private Host-IP setzen und im Assistenten **Zentrale** wählen. Für einen Systemdienst von Beginn an [die Dienstinstallation](Installation.md#zuerst-den-server-einrichten) verwenden. Unter Linux startet der Installer die Zentrale automatisch. Bei erfolgreicher Einrichtung direkt die Webverwaltung öffnen. Für den Betrieb im eigenen Benutzerkonto die ZIP- oder TAR-Datei in einen geschützten Ordner entpacken und dort `./monitor setup` bzw. `.\monitor.exe setup` aufrufen. Die [Webeinrichtung](Installation.md#einrichtung-im-browser) speichert die Rolle dauerhaft.
 2. **Erstes Ziel.** Für einen nativen Testclient unter [Server](Server.md) **Neue Clientanfragen zulassen** einschalten. Alternativ für genau einen Testrechner den SSH-Zugang oder einen lokalen Sammler manuell einrichten. Beim Sammler die [Kopplung](Installation.md#client-per-nummer-koppeln) starten oder das persönliche Zertifikat-ZIP geschützt auf den Client übertragen. Systemjournal und Windows-Anmeldeereignisse benötigen den nativen Client oder SSH. Der Docker-Client liest nur ausdrücklich eingebundene Protokolldateien.
 3. **Client.** Bei einer neuen Clientanfrage im Terminal den ZIP-Pfad leer lassen, die acht Ziffern vergleichen und in der Zentrale sowie am Client bestätigen. Bei der Ersteinrichtung im Browser **Client** wählen. DNS-Name oder IP der Zentrale mit dem Port des Sammlereingangs (üblicherweise 9443), das unveränderte ZIP und die erlaubten Quellen angeben. Nach dem Speichern endet die Webeinrichtung des Clients. Das ZIP enthält einen privaten Schlüssel. Die Downloadkopie nach erfolgreicher Kopplung geschützt entfernen.
 4. **Prüfung.** In der Zentrale die Überwachung einschalten. Kontakt und jede ausgewählte Quelle einzeln prüfen. Eine erkannte Anwendung allein belegt noch keine Überwachung. Die [Ausfallzeiten](Alarmregeln.md#serverausfälle-und-gestoppte-dienste) und beide [GroupAlarm-Flows](GroupAlarm.md) getrennt prüfen.
@@ -69,6 +77,8 @@ Vor der schrittweisen Erweiterung [Datenwege, Leserechte und Löschfristen](../d
 
 ## Update und Rückkehr zur vorherigen Version
 
+Läuft die Zentrale als Linux-Systemdienst, folgt der [Anleitung zur Aktualisierung des Dienstes](Updates.md). Der dort beschriebene Weg berücksichtigt den installierten Dienst und seine Dateirechte. Ältere Installationen behalten ihren bisherigen Dienstnamen und Programmordner.
+
 - Wartungsfenster abstimmen. Vorherigen Programmstand, Startparameter, Versionsnummer und vollständige Konfiguration sichern. Zentrale und betroffene Clients vor der Sicherung kontrolliert stoppen. Den gesamten Datenordner inklusive `private/`, `state/`, Rolleninformation und SQLite-Begleitdateien geschützt und konsistent kopieren. Für [Docker das gesamte Volume sichern](../docker.md#daten-sicherung-und-updates).
 - Die neue Zentrale zuerst mit einem einzelnen Testclient prüfen. Nativ im bisherigen Installationsordner nur das Programm ersetzen und Dateirechte sowie Dienstkonto kontrollieren. Bei Docker dasselbe Compose-Projekt und dasselbe Volume mit dem neuen Image verwenden. Keine parallele Zentrale mit den gleichen produktiven Benachrichtigungen starten.
 - Bei der ersten Aktualisierung auf die [lokale Benutzerverwaltung](Benutzer.md#bestehende-zentrale-aktualisieren) den bisherigen Zugang `admin` für den ersten Start bereithalten. Anschließend die Anmeldung als Inhaber prüfen und den gesamten Ordner `state/` einschließlich `users/` in die Sicherung aufnehmen.
@@ -84,7 +94,7 @@ Unter **Server → Client-Updates** zeigt die Zentrale für jeden gekoppelten na
 
 Den gewünschten Quellstand auf dem Build-Rechner prüfen. Das Skript baut genau diesen ausgecheckten Stand. Es führt keinen automatischen Branchwechsel oder Git-Pull aus. Für eine im eigenen Benutzerkonto installierte Zentrale zuerst den bisherigen Datenordner identifizieren und [eine vollständige Sicherung anlegen](#update-und-rückkehr-zur-vorherigen-version).
 
-Für eine Mac-Zentrale aus dem Projektordner beispielsweise ausführen.
+**Zentrale im eigenen Benutzerkonto.** `--update-central` ist für ein Programm vorgesehen, das ihr selbst aus dem angegebenen Ordner startet. Für eine Zentrale als [Linux-Systemdienst](Updates.md) die Pakete wie weiter unten beschrieben getrennt bereitstellen. Für eine Zentrale im eigenen Benutzerkonto unter macOS zum Beispiel im Projektordner ausführen.
 
 ```sh
 ./install.sh --update-central "$HOME/Applications/ArgusWacht"
@@ -94,7 +104,7 @@ Der angegebene Ordner enthält die verwendete Programmdatei `monitor` und je nac
 
 Das Skript sichert die bisherige Programmdatei unter dem ausgegebenen Pfad, ersetzt sie und bereitet drei signierte Client-Pakete unter `state/updates` im Datenverzeichnis vor. Die neue Zentrale anschließend aus demselben Programmordner starten. Laufende Programme werden durch den Build allein nicht neu gestartet.
 
-Für eine Zentrale als Systemdienst oder in Docker lassen sich die Pakete auf einem getrennten Build-Rechner vorbereiten.
+**Zentrale als Systemdienst oder in Docker.** Die Pakete lassen sich auf einem getrennten Build-Rechner vorbereiten.
 
 ```sh
 go run ./tools/clientupdates -out ./bin/client-updates
@@ -106,7 +116,7 @@ Den vollständigen Paketordner samt `publisher.pub` und den drei JSON-Dateien ge
 
 ### Schritt 2 · Ältere Clients einmalig nachrüsten
 
-Bei einer neuen Installation mit der Updatefunktion entfällt dieser Schritt. Steht bei einem älteren Client **Version fehlt**, zuerst Dienst und Verbindung prüfen. Auf einem bisherigen Linux-Client im Standardordner `/opt/smart-psa-client` den Quellstand aktualisieren und im Projektordner ausführen.
+Bei einer neuen Installation mit der Updatefunktion entfällt dieser Schritt. Steht bei einem älteren Client **Version fehlt**, zuerst Dienst und Verbindung prüfen. Unter Linux erkennt das Skript anhand des registrierten Dienstes den Standardordner `/opt/arguswacht-client` oder bei älteren Installationen `/opt/smart-psa-client`. Auf diesem Client den Quellstand aktualisieren und im Projektordner ausführen.
 
 ```sh
 ./install.sh --update-client

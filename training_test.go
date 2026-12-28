@@ -149,7 +149,7 @@ func TestDetectorSelectionAndDemoIsolation(t *testing.T) {
 	}{
 		{"", "", false, "", 0},
 		{"", "", true, "Hybrid", transformer.Window},
-		{weights, "", false, "Smart PSA Event Transformer", transformer.Window},
+		{weights, "", false, "ArgusWacht Event Transformer", transformer.Window},
 		{"", corpus, false, "Häufigkeitsmodell", 3},
 		{weights, corpus, false, "Hybrid", transformer.Window},
 	} {
