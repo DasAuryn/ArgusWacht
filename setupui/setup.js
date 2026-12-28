@@ -102,6 +102,7 @@ async function start() {
 function choose(nextRole) {
   role = nextRole;
   const server = role === 'server';
+  if (!server) byId('ownerPassword').value = byId('ownerConfirmation').value = '';
   byId('serverForm').disabled = !server;
   byId('clientForm').disabled = server;
   byId('review').disabled = !server && !byId('sources').querySelector('input:enabled');
@@ -137,7 +138,17 @@ function review(event) {
     problem('Gib eine IP-Adresse oder einen DNS-Namen ein. Bei Bedarf den Port ergänzen, etwa 10.40.0.10:9443.');
     return;
   }
-  if (!server) {
+  if (server) {
+    const password = byId('ownerPassword').value;
+    if (Array.from(password).length < 16 || new TextEncoder().encode(password).length > 1024) {
+      problem('Wähle ein Passwort mit mindestens 16 Zeichen und höchstens 1024 Bytes.');
+      return;
+    }
+    if (password !== byId('ownerConfirmation').value) {
+      problem('Die beiden Passwörter stimmen nicht überein.');
+      return;
+    }
+  } else {
     const file = byId('identity').files[0];
     if (!file || !file.size || file.size > 128 * 1024) {
       problem('Wähle die unveränderte ZIP-Datei aus der Zentrale mit höchstens 128 KiB.');
@@ -155,7 +166,7 @@ function review(event) {
   if (server) {
     addRow('Webverwaltung', consoleAddress());
     addRow('Inhaber', byId('owner').value);
-    byId('startHint').textContent = 'Nach dem Start meldest du dich mit dem angezeigten Benutzernamen und dem Passwort der Ersteinrichtung an.';
+    byId('startHint').textContent = 'Nach dem Start meldest du dich mit dem angezeigten Benutzernamen und deinem selbst gewählten Passwort an.';
   } else {
     addRow('Zertifikat', byId('identity').files[0].name);
     addRow('Funkmessung', byId('meshstick').checked ? 'Erlaubt' : 'Aus');
@@ -192,6 +203,8 @@ async function save() {
   if (role === 'server') {
     form.set('server', byId('address').value);
     form.set('owner', byId('owner').value);
+    form.set('password', byId('ownerPassword').value);
+    form.set('confirmation', byId('ownerConfirmation').value);
     if (!config.container) form.set('web', byId('web').value);
   } else {
     form.set('server', byId('target').value);
@@ -206,6 +219,7 @@ async function save() {
     const response = await fetch('/api/setup', {
       method: 'POST',
       mode: 'same-origin',
+      referrerPolicy: 'origin',
       redirect: 'error',
       headers: { 'X-Argus-Setup': config.csrf },
       body: form,

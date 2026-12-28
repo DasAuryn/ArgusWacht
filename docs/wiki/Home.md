@@ -26,7 +26,7 @@ Zuerst die [Anforderungen und Netzwerkverbindungen](Anforderungen.md) und die [D
 
 Die Befehle mit `go`, `examples/` oder `docker compose` beziehen sich auf das [Projektverzeichnis](https://github.com/Smart-PSA-GmbH/ArgusWacht). Die Links zu `127.0.0.1` gelten für die lokale Standardinstallation. Bei Docker die HTTPS-Adresse der Zentrale verwenden.
 
-Nach der Einrichtung als Inhaber anmelden, das Erstpasswort ändern und [persönliche Benutzerkonten einrichten](Benutzer.md). Bei verlorenem Zugang lässt sich [das Passwort am Gerät zurücksetzen](Benutzer.md#passwort-zurücksetzen).
+Ab `v0.1.0-rc.5` legt ihr nach der Terminalinstallation bei der [ersten Anmeldung](Benutzer.md#erste-anmeldung) mit dem Einrichtungscode ein eigenes Inhaberpasswort fest. Beim Webassistenten und der [Docker-Einrichtung](../docker.md#erster-start) mit Rollenwahl legt ihr es direkt im Assistenten fest. Anschließend könnt ihr [persönliche Benutzerkonten einrichten](Benutzer.md#rechte-vergeben). Bei verlorenem Zugang lässt sich [das Passwort am Gerät zurücksetzen](Benutzer.md#passwort-zurücksetzen).
 
 ## Ersten Server verbinden
 

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"errors"
+	"html/template"
 	"io"
 	"log/slog"
 	"net"
@@ -20,7 +21,9 @@ import (
 )
 
 //go:embed login.html
-var loginPage string
+var loginHTML string
+
+var loginPage = template.Must(template.New("login").Parse(loginHTML))
 
 //go:embed login.css
 var loginStyle string
@@ -187,6 +190,49 @@ func (a *accessControl) authenticate(w http.ResponseWriter, r *http.Request, nam
 	return u, true
 }
 
+func (a *accessControl) retireInitialSecret() {
+	if a.retire != nil && a.retire() != nil {
+		a.log.Warn("Ungültige Datei private/admin-password.txt manuell entfernen")
+	}
+}
+
+func (a *accessControl) claimOwner(w http.ResponseWriter, r *http.Request) {
+	var claim struct {
+		Code         string `json:"code"`
+		Password     string `json:"password"`
+		Confirmation string `json:"confirmation"`
+	}
+	if !decodeAccountRequest(w, r, &claim) {
+		return
+	}
+	if claim.Password != claim.Confirmation {
+		reject(w, 422, "Die Passwörter stimmen nicht überein.")
+		return
+	}
+	entry := a.allow(w, r)
+	if entry == nil {
+		return
+	}
+	user, err := a.store.ClaimOwner(claim.Code, claim.Password)
+	if err != nil {
+		switch {
+		case errors.Is(err, users.ErrCredentials):
+			reject(w, 401, "Der Einrichtungscode ist ungültig.")
+		case errors.Is(err, users.ErrForbidden):
+			reject(w, 409, "Das Owner-Konto ist bereits eingerichtet. Bitte melde dich an.")
+		case errors.Is(err, users.ErrStorage):
+			reject(w, 503, users.ErrStorage.Error())
+		default:
+			reject(w, 422, err.Error())
+		}
+		return
+	}
+	a.success(entry)
+	a.retireInitialSecret()
+	a.log.Info("Benutzerverwaltung", "operation", "claim-owner", "account", user.Username)
+	a.setSession(w, r, user)
+}
+
 func viewerMayRead(r *http.Request) bool {
 	if r.Method == http.MethodGet {
 		switch r.URL.Path {
@@ -213,6 +259,9 @@ func (a *accessControl) authorize(w http.ResponseWriter, r *http.Request) (users
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 			io.WriteString(w, loginStyle)
 		}
+		return actor, false
+	case "/api/claim-owner":
+		a.claimOwner(w, r)
 		return actor, false
 	case "/api/login":
 		var login struct {
@@ -247,8 +296,13 @@ func (a *accessControl) authorize(w http.ResponseWriter, r *http.Request) (users
 	}
 	if actor.Username == "" {
 		if html {
+			owner, err := a.store.PendingOwner()
+			if err != nil {
+				reject(w, 503, users.ErrStorage.Error())
+				return actor, false
+			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			io.WriteString(w, loginPage)
+			_ = loginPage.Execute(w, owner)
 		} else {
 			if !browser && r.Header.Get("X-Monitor") == "" {
 				w.Header().Set("WWW-Authenticate", `Basic realm="Monitor", charset="UTF-8"`)
@@ -307,8 +361,8 @@ func (a *accessControl) accounts(w http.ResponseWriter, r *http.Request, actor u
 		a.mu.Unlock()
 		a.log.Info("Benutzerverwaltung", "operation", c.Operation, "account", actor.Username+" → "+c.Username)
 		if c.Operation == "password" {
-			if actor.Role == users.Owner && a.retire != nil && a.retire() != nil {
-				a.log.Warn("Ungültige Erstpasswortdatei private/admin-password.txt manuell entfernen")
+			if actor.Role == users.Owner {
+				a.retireInitialSecret()
 			}
 			a.setSession(w, r, users.User{})
 			return

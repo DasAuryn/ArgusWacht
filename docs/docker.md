@@ -16,21 +16,23 @@ docker compose ps
 docker compose exec -T server arguswacht healthcheck
 ```
 
-Die Webverwaltung ist im Beispiel unter `https://192.168.10.20:8788` erreichbar. Der Container erstellt bei der ersten Inbetriebnahme eine eigene Zertifizierungsstelle und ein zufälliges Passwort. Das Zertifikat über einen vertrauenswürdigen Weg prüfen, bevor das Passwort im Browser eingegeben wird. Den SHA-256-Fingerabdruck des Serverzertifikats kann man am Docker-Host mit dem im Browser vergleichen.
+Die Webverwaltung ist im Beispiel unter `https://192.168.10.20:8788` erreichbar. Der Container erstellt bei der ersten Inbetriebnahme eine eigene Zertifizierungsstelle und einen zufälligen Einrichtungscode. Das Zertifikat über einen vertrauenswürdigen Weg prüfen, bevor der Code im Browser eingegeben wird. Den SHA-256-Fingerabdruck des Serverzertifikats kann man am Docker-Host mit dem im Browser vergleichen.
 
 ```sh
 docker compose exec -T server cat private/server/cert.pem | openssl x509 -noout -fingerprint -sha256
 ```
 
-Das Erstpasswort nur in einem geschützten Terminal abrufen. Für den Einrichtungsassistenten lautet der Benutzername `admin`.
+Den einmaligen Einrichtungscode in einem geschützten Terminal abrufen. Im Anmeldedialog des Browsers (HTTP Basic) vor der Rollenwahl den Benutzernamen `admin` und als Passwort diesen Code eingeben. Damit öffnet sich der Einrichtungsassistent.
 
 ```sh
 docker compose exec -T server cat private/admin-password.txt
 ```
 
-Im Assistenten **Zentrale** wählen und den Benutzernamen des Inhabers (Owner) festlegen. Danach mit diesem Namen und dem Erstpasswort anmelden. Unter **Benutzer** das Passwort ändern und [persönliche Konten einrichten](wiki/Benutzer.md).
+Im Assistenten **Zentrale** wählen und den Benutzernamen des Inhabers (Owner) festlegen. Ab `v0.1.0-rc.5` zweimal ein eigenes Passwort eintragen. Es muss sich vom Code unterscheiden, mindestens 16 Zeichen lang sein und darf höchstens 1024 Byte umfassen. Den Assistenten abschließen und mit dem gewählten Namen und diesem Passwort anmelden. Der Code allein gewährt keinen Zugriff auf die Webverwaltung. Unter **Benutzer** [persönliche Konten einrichten](wiki/Benutzer.md#rechte-vergeben).
 
-Bei einer bestehenden Docker-Zentrale entfällt die Rollenwahl. Mit `ARGUSWACHT_ROLE=server` startet ein leeres Volume direkt als Zentrale mit dem Inhaber `admin`. Der Wert `client` begrenzt die Auswahl auf den Client und erfordert weiterhin die Kopplung im Browser. Ein nachträglicher Rollenwechsel über die Umgebungsvariable ist ausgeschlossen.
+**Docker ohne Assistent.** Mit `ARGUSWACHT_ROLE=server` startet ein leeres Volume direkt als Zentrale. Unter **Owner-Passwort festlegen** für `admin` den Einrichtungscode einmal und das eigene Passwort zweimal eingeben. Mit **Passwort speichern und anmelden** öffnet sich die Webverwaltung.
+
+Bei einer bestehenden Docker-Zentrale entfällt die Rollenwahl. Für einen neuen Client begrenzt `ARGUSWACHT_ROLE=client` die Auswahl auf den Client und erfordert weiterhin die Kopplung im Browser. Ein nachträglicher Rollenwechsel über die Umgebungsvariable ist ausgeschlossen.
 
 Als Zentrale unter **Server** die Zielsysteme anlegen. Unter **GroupAlarm** die beiden Flows einrichten. Für den [lokalen Alarmempfang](../mobile/README.md) die App separat einschalten und pro Gerät einen QR-Code erzeugen. Das neue Volume enthält zunächst keine bestehenden Ziele oder Trigger. Der Start übernimmt keine Daten einer anderen Installation auf dem Host.
 
@@ -42,7 +44,9 @@ Bei verlorenem Zugang im Compose-Projektordner ein interaktives Terminal öffnen
 docker compose exec server arguswacht reset-password -dir /var/lib/arguswacht
 ```
 
-Bei einer älteren Zentrale zuerst einmal mit der neuen Version starten. Dabei wird der bisherige Zugang `admin` als Inhaber übernommen. Die Erstpasswortdatei wird nach dem Passwortwechsel entfernt, sofern das Dienstkonto sie löschen darf.
+Mit dem Terminal-Reset für den Inhaber lässt sich nach abgeschlossener Rollenwahl auch die erste Passwortvergabe abschließen. Dazu muss die Benutzerdatenbank bereits angelegt sein.
+
+Beim [Update einer älteren Zentrale](wiki/Benutzer.md#bestehende-zentrale-aktualisieren) bleiben selbst gesetzte Passwörter gültig. Gibt es nur das Inhaberkonto mit dem unveränderten automatisch erzeugten Erstpasswort, dient dieses als einmaliger Einrichtungscode. Nach erfolgreicher Passwortvergabe ist der Code ungültig. Die Datei wird entfernt, sofern das Dienstkonto sie löschen darf.
 
 ## Docker als Client
 
@@ -79,7 +83,7 @@ Der Server läuft mit UID/GID 10001, schreibgeschütztem Root-Dateisystem und oh
 | Pfad im Volume | Inhalt |
 | --- | --- |
 | `installation.json` | Rolle und Verbindungsdaten, bei neuer Webeinrichtung der Zentrale auch der Name des Inhabers |
-| `private/` | Zertifikate und Schlüssel, Erstpasswort und optionale lokale Konfiguration |
+| `private/` | Zertifikate und Schlüssel, während der Einrichtung der einmalige Code sowie optionale lokale Konfiguration |
 | `state/` | Server, Regeln, Versandziele, SQLite-Archiv, Profile, Versandbelege und App-Kopplungen |
 | `state/users/` | Lokale Benutzerkonten der Zentrale mit Rollen und Passwort-Hashes |
 

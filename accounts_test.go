@@ -85,11 +85,12 @@ func TestMigrateConsoleOnce(t *testing.T) {
 func TestResetPasswordFromTerminal(t *testing.T) {
 	root := t.TempDir()
 	state := filepath.Join(root, "state")
-	old := testInitialPassword(t, root)
+	code := testInitialPassword(t, root)
+	const old = "chosen-by-the-owner"
 	if err := os.Mkdir(state, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := initializeOwner(filepath.Join(root, "private"), "Einsatzleitung"); err != nil {
+	if err := initializeOwner(filepath.Join(root, "private"), "Einsatzleitung", ""); err != nil {
 		t.Fatal(err)
 	}
 	installed := &installedServer{owner: "Einsatzleitung"}
@@ -98,7 +99,7 @@ func TestResetPasswordFromTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer live.Close()
-	actor, err := live.Authenticate("Einsatzleitung", old)
+	actor, err := live.ClaimOwner(code, old)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,5 +180,73 @@ func TestResetRefusesBadTargetsAndCancelledInput(t *testing.T) {
 	}
 	if err := resetPassword(t.Context(), []string{"-dir", root}, io.Discard, nil); err == nil {
 		t.Fatal("reset via client installation")
+	}
+}
+
+func TestSetupForUnchangedInstalledOwner(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		root := t.TempDir()
+		state := filepath.Join(root, "state")
+		if err := os.Mkdir(state, 0700); err != nil {
+			t.Fatal(err)
+		}
+		code := testInitialPassword(t, root)
+		const chosen = "my-personal-password"
+		password := code
+		if changed {
+			password = chosen
+		}
+		previous, err := users.Open(filepath.Join(state, "users"), "admin", password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous.Close()
+		installed := &installedServer{owner: "admin"}
+		store, err := openAccounts(state, installed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Authenticate("admin", code); err != users.ErrCredentials {
+			t.Fatal("setup code was usable for login", err)
+		}
+		if changed {
+			if _, err := store.ClaimOwner(code, "different-new-password"); err != users.ErrForbidden {
+				t.Fatal("setup reopened", err)
+			}
+		} else if _, err := store.ClaimOwner(code, chosen); err != nil {
+			t.Fatal(err)
+		}
+		store.Close()
+		// The root-owned code file may remain after the switch.
+		check, err := openAccounts(state, installed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u, err := check.Authenticate("admin", chosen); err != nil || u.Role != users.Owner {
+			t.Fatal("chosen password lost", err)
+		}
+		if _, err := check.ClaimOwner(code, "different-new-password"); err != users.ErrForbidden {
+			t.Fatal("replayed setup after restart", err)
+		}
+		check.Close()
+	}
+}
+
+func TestPresetContainerRequiresPasswordChoice(t *testing.T) {
+	root := t.TempDir()
+	code, err := initializeContainer(root, "192.168.10.8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := openAccounts(filepath.Join(root, "state"), &installedServer{bridge: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if name, err := store.PendingOwner(); err != nil || name != "admin" {
+		t.Fatal("no pending owner", err)
+	}
+	if _, err := store.Authenticate("admin", code); err != users.ErrCredentials {
+		t.Fatal("used code as password")
 	}
 }

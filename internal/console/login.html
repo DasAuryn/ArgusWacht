@@ -5,7 +5,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Anmelden · ArgusWacht</title>
+    <title>{{if .}}Owner-Passwort festlegen{{else}}Anmelden{{end}} · ArgusWacht</title>
     <link rel="stylesheet" href="/login.css" />
     <script defer src="/login.js"></script>
   </head>
@@ -22,7 +22,25 @@
         </svg>
         ArgusWacht
       </header>
-      <form method="post" id="login">
+      {{if .}}
+      <form method="post" id="login" action="/api/claim-owner">
+        <h1>Owner-Passwort festlegen</h1>
+        <p id="setupHelp">
+          Den einmaligen Einrichtungscode für <strong>{{.}}</strong> findest du auf der Zentrale
+          im Installationsordner unter <code>private/admin-password.txt</code>.
+        </p>
+        <input type="hidden" name="username" autocomplete="username" value="{{.}}" />
+        <label for="code">Einrichtungscode</label>
+        <input type="password" id="code" name="code" autocomplete="one-time-code" aria-describedby="setupHelp" maxlength="1024" required autofocus />
+        <label for="password">Neues Passwort</label>
+        <input type="password" id="password" name="password" autocomplete="new-password" aria-describedby="passwordHelp" minlength="16" maxlength="1024" required />
+        <p id="passwordHelp">Mindestens 16 Zeichen. Wähle ein anderes Passwort als den Einrichtungscode.</p>
+        <label for="confirmation">Passwort wiederholen</label>
+        <input type="password" id="confirmation" name="confirmation" autocomplete="new-password" minlength="16" maxlength="1024" required />
+        <p id="error" role="alert" hidden></p>
+        <button type="submit">Passwort speichern und anmelden</button>
+      {{else}}
+      <form method="post" id="login" action="/api/login">
         <h1>An der Zentrale anmelden</h1>
         <label for="username">Benutzername</label>
         <input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="64" required autofocus />
@@ -35,6 +53,7 @@
           <p>Der Owner kann dir in der Benutzerverwaltung ein neues Passwort geben.</p>
           <p>Als Owner kannst du das Passwort im Terminal der Zentrale mit <code>monitor reset-password</code> zurücksetzen.</p>
         </details>
+      {{end}}
         <noscript>Bitte aktiviere JavaScript, um dich anzumelden.</noscript>
       </form>
     </main>

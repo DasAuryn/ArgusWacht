@@ -76,12 +76,35 @@ func (s *Store) ResetPassword(target User, password string) error {
 		if err != nil || current != target {
 			return errors.New("Das Benutzerkonto hat sich geändert. Bitte den Reset erneut starten")
 		}
+		if current.Role == Owner {
+			state, err := setupState(tx)
+			if err != nil {
+				return err
+			}
+			if state == setupPending {
+				same, err := matchesCode(tx, current.Username, password)
+				if err != nil {
+					return err
+				}
+				if same {
+					return errCodeReuse
+				}
+			}
+			return setOwnerPassword(tx, current.Username, password)
+		}
 		return setPassword(tx, current.Username, password)
 	})
 }
 
 func (s *Store) Apply(actor User, change Change) error {
 	return s.update(func(tx *sql.Tx) error {
+		state, err := setupState(tx)
+		if err != nil {
+			return err
+		}
+		if state == setupPending {
+			return ErrForbidden
+		}
 		current, err := lookup(tx, actor.Username)
 		if err == ErrStorage {
 			return err
@@ -98,6 +121,9 @@ func (s *Store) Apply(actor User, change Change) error {
 			}
 			if _, err := verify(tx, current.Username, change.CurrentPassword); err != nil {
 				return err
+			}
+			if current.Role == Owner {
+				return setOwnerPassword(tx, current.Username, change.Password)
 			}
 			return setPassword(tx, current.Username, change.Password)
 		}

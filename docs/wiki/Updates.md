@@ -12,6 +12,8 @@ Unter **Server → Server-Updates** sehen Inhaber und Administratoren die laufen
 3. **Update freigeben** wählen und die genannte Version bestätigen. Die Zentrale lädt jetzt das passende Programm und prüft Signatur, Betriebssystem, Architektur, Größe und SHA-256-Prüfsumme. Schlägt die Prüfung fehl, bleibt die bisherige Version aktiv.
 4. Nach dem Wechsel erneut anmelden. Unter **Server → Server-Updates** die laufende Version und das Ergebnis prüfen. Anschließend die Client-Kontakte, Überwachung und Versandwege kontrollieren.
 
+**Erste Anmeldung ab `v0.1.0-rc.5`.** Ein selbst gewähltes Passwort bleibt gültig. Gibt es nur das Inhaberkonto mit dem unveränderten automatisch erzeugten Erstpasswort, dient dieses als [Einrichtungscode für das eigene Passwort](Benutzer.md#bestehende-zentrale-aktualisieren).
+
 Das Dienstkonto braucht Schreib- und Ausführungsrechte in `state/server-updates/`. Das installierte Basisprogramm startet die signierte Version aus diesem Ordner. Beim Startfehler versucht es die vorherige geprüfte Version und anschließend das Basisprogramm. Dabei werden keine Datenbanken zurückgesetzt. Für eine vollständige Wiederherstellung ist die [eigene Sicherung](Rollout.md#update-und-rückkehr-zur-vorherigen-version) erforderlich.
 
 Die Prüfung benötigt [ausgehendes HTTPS zu GitHub](Anforderungen.md#erforderliche-verbindungen). Bei fehlendem Internetzugang läuft die Überwachung weiter. Die Server-Freigabe ändert keine Client-Pakete und erteilt keine Freigabe für Clients.

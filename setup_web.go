@@ -79,7 +79,7 @@ func (w setupWizard) serve(ctx context.Context, out io.Writer) error {
 	}
 	defer ln.Close()
 	fmt.Fprintln(out, "ArgusWacht · Ersteinrichtung", w.origin()+"/", "· Benutzer admin")
-	fmt.Fprintln(out, "Passwortdatei ·", filepath.Join(w.dir, "private", "admin-password.txt"))
+	fmt.Fprintln(out, "Einrichtungscode für den Assistenten ·", filepath.Join(w.dir, "private", "admin-password.txt"))
 	done := make(chan error, 1)
 	go func() {
 		if s.TLSConfig != nil {
@@ -188,7 +188,12 @@ func (w setupWizard) handler(password string, saved chan struct{}) http.Handler 
 			return
 		default:
 		}
-		if err := w.save(c, bundle); err != nil {
+		chosen := r.PostForm.Get("password")
+		if c.Role == "server" && (chosen == "" || chosen != r.PostForm.Get("confirmation") || chosen == password) {
+			reject(400, "Ein eigenes Passwort wählen, das sich vom Einrichtungscode unterscheidet, und zweimal identisch eingeben")
+			return
+		}
+		if err := w.save(c, bundle, chosen); err != nil {
 			var fileError *os.PathError
 			if errors.As(err, &fileError) {
 				reject(500, "Einrichtung konnte nicht gespeichert werden. Zugriffsrechte und Speicherplatz prüfen")
@@ -199,7 +204,7 @@ func (w setupWizard) handler(password string, saved chan struct{}) http.Handler 
 		}
 		result := map[string]string{"message": "Client eingerichtet. Den Kontakt und die aktivierten Quellen in der Zentrale prüfen."}
 		if c.Role == "server" {
-			result["message"] = fmt.Sprintf("Die Zentrale startet. Melde dich in der Webverwaltung als Inhaber „%s“ mit dem Passwort der Ersteinrichtung an.", c.initialOwner())
+			result["message"] = fmt.Sprintf("Die Zentrale startet. Melde dich in der Webverwaltung als Inhaber „%s“ mit deinem selbst gewählten Passwort an.", c.initialOwner())
 			result["url"] = origin + "/"
 			if !w.container() {
 				result["url"] = "http://127.0.0.1:" + strconv.Itoa(c.Web) + "/"
@@ -219,12 +224,18 @@ func readSetup(r *http.Request) (installation, []byte, error) {
 	form := r.MultipartForm
 	defer form.RemoveAll()
 	for field, values := range form.Value {
-		if !slices.Contains([]string{"role", "server", "web", "owner", "sources", "meshstick"}, field) || len(values) != 1 || len(values[0]) > 512 {
+		limit := 512
+		if field == "password" || field == "confirmation" {
+			limit = 1024
+		} else if !slices.Contains([]string{"role", "server", "web", "owner", "sources", "meshstick"}, field) {
+			return c, nil, invalid
+		}
+		if len(values) != 1 || len(values[0]) > limit {
 			return c, nil, invalid
 		}
 	}
 	c.Role, c.Server, c.Sources = r.PostForm.Get("role"), r.PostForm.Get("server"), r.PostForm.Get("sources")
-	if c.Role != "server" && r.PostForm.Has("owner") {
+	if c.Role != "server" && (r.PostForm.Has("owner") || r.PostForm.Has("password") || r.PostForm.Has("confirmation")) {
 		return c, nil, invalid
 	}
 	c.Owner = r.PostForm.Get("owner")

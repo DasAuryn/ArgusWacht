@@ -40,7 +40,7 @@ Der Terminal-Installer legt den Inhaber der Webverwaltung standardmäßig als `a
 
 1. **1 Zentrale (Server)** wählen. Die eigene feste LAN-IP oder einen DNS-Namen eingeben, zum Beispiel `10.40.0.10` oder `zentrale.wache.example:9443`. Der Name muss am Server auf eine eigene Netzwerkadresse zeigen. Clients müssen diese Adresse erreichen können. Genau dieser Name oder diese IP steht im neuen Zertifikat. Ohne Portangabe gilt TCP 9443.
 2. **Dienstkonto** und einen neuen Installationsordner wählen. Bei Auswahl eines Dienstkontos startet der Installer unter Linux den Systemdienst automatisch. Unter macOS und Windows den ausgegebenen Startbefehl verwenden. Ohne Dienst im **neuen Ordner** `./monitor start` oder `.\monitor.exe start` ausführen. Die Konfiguration liegt neben dem installierten Programm in `installation.json`. Die Installation kontaktiert keine Clients und startet keine Überwachung.
-3. Die [Linux-Zentrale öffnen](#linux-zentrale-öffnen) oder unter Windows und macOS am Server die [lokale Webverwaltung](http://127.0.0.1:8787/) aufrufen. Mit dem angezeigten Namen und dem zufällig erzeugten Passwort aus `private/admin-password.txt` im Installationsordner anmelden. Unter **Benutzer → Mein Konto** das [Erstpasswort ändern](Benutzer.md).
+3. Die [Linux-Zentrale öffnen](#linux-zentrale-öffnen) oder unter Windows und macOS am Server die [lokale Webverwaltung](http://127.0.0.1:8787/) aufrufen. Ab `v0.1.0-rc.5` steht in `private/admin-password.txt` im Installationsordner ein einmaliger Einrichtungscode. Für die [erste Anmeldung](Benutzer.md#nach-der-terminalinstallation) unter **Owner-Passwort festlegen** den Code und zweimal ein eigenes Passwort eingeben. Danach seid ihr direkt angemeldet.
 4. Unter **Server → Neue Clientanfragen zulassen** die [direkte Aufnahme](#neuen-rechner-direkt-anmelden) ermöglichen. Alternativ unter **Server → Server hinzufügen** den Zielrechner mit passendem Betriebssystem anlegen. **Lokaler Sammler mit Zertifikat (Client)** wählen und die gewünschten Quellen markieren. Unter **Einrichten** die [Kopplung starten](#client-per-nummer-koppeln). Als Alternative unter **Alternativ mit Zertifikat-ZIP einrichten** die Serveradresse ablesen und **Zertifikat erstellen und herunterladen** wählen.
 5. [Alarmregeln](Alarmregeln.md) und [GroupAlarm](GroupAlarm.md) auf dem Server konfigurieren. Die beiden HTTPS-Trigger für Alarm und Messenger bleiben bei der Erstinstallation ausgeschaltet. Auf dem Server läuft die adaptive Analyse. Für den [Hybridbetrieb](Ereignis-Transformer.md#hybridbetrieb) vor dem Start die geprüften Dateien `private/model.json` und `private/training.txt` für das Dienstkonto lesbar bereitstellen. Jede Datei funktioniert auch einzeln.
 
@@ -48,14 +48,16 @@ Der Terminal-Installer legt den Inhaber der Webverwaltung standardmäßig als `a
 
 Nach der Erfolgsmeldung läuft die Zentrale bereits als Dienst. Direkt **auf der Zentrale** [http://127.0.0.1:8787/](http://127.0.0.1:8787/) öffnen. Auf einem anderen Rechner zeigt `127.0.0.1` auf diesen Rechner selbst. Für den Zugriff vom Arbeitsplatz aus die [HTTPS-Adresse im LAN](#browserzugriff-im-lan) verwenden.
 
-Das Erstpasswort auf der Zentrale im Terminal anzeigen. Bei eigenem Installationsordner gilt der vom Installer angezeigte Pfad.
+Den einmaligen Einrichtungscode auf der Zentrale in einem geschützten Terminal anzeigen. Bei eigenem Installationsordner gilt der vom Installer angezeigte Pfad.
 
-| Installation | Erstpasswort im Standardordner |
+| Installation | Einrichtungscode im Standardordner |
 | --- | --- |
 | `arguswacht-server.service` | `sudo cat /opt/arguswacht-server/private/admin-password.txt` |
 | Älterer Dienst `smart-psa-server.service` | `sudo cat /opt/smart-psa-server/private/admin-password.txt` |
 
-Mit dem gewählten Inhabernamen, standardmäßig `admin`, anmelden und unter **Benutzer → Mein Konto** das [Passwort ändern](Benutzer.md#eigenes-passwort-ändern). Nach einem Passwortwechsel gilt das neue Passwort. Bei verlorenem Zugang hilft der [lokale Passwort-Reset](Benutzer.md#passwort-zurücksetzen).
+Beim ersten Aufruf zeigt **Owner-Passwort festlegen** den Inhabernamen an (standardmäßig `admin`). Dort einmal den Code eingeben. Der Code allein gewährt keinen Zugriff. Das eigene Passwort zweimal eingeben. Es muss sich vom Code unterscheiden, mindestens 16 Zeichen lang sein und darf höchstens 1024 Byte umfassen. Mit **Passwort speichern und anmelden** öffnet sich die Webverwaltung.
+
+Bei einer [bestehenden Zentrale](Benutzer.md#bestehende-zentrale-aktualisieren) mit dem selbst gesetzten Passwort anmelden. Bei fehlendem Code oder verlorenem Zugang hilft der [lokale Passwort-Reset](Benutzer.md#passwort-zurücksetzen).
 
 Antwortet die Zentrale auch lokal nicht, zuerst [Dienststatus und Protokoll prüfen](Betrieb.md#linux-zentrale-startet-immer-wieder).
 
@@ -92,9 +94,9 @@ Das Terminal offen lassen und am Arbeitsplatz [http://127.0.0.1:18787/](http://1
 
 Für die interaktive Einrichtung **ohne Systemdienst** aus einem [Release-Kandidaten](Rollout.md) das passende Paket in einen neuen, geschützten und beschreibbaren Ordner entpacken. Dort den Assistenten mit `./monitor setup` oder unter Windows mit `.\monitor.exe setup` starten. Der Befehl `./monitor setup -web 8789` ermöglicht beim ersten Start einen anderen freien Port.
 
-1. Im Browser auf dem Gerät [http://127.0.0.1:8787/](http://127.0.0.1:8787/) öffnen. Mit `admin` und dem Passwort aus `arguswacht-data/private/admin-password.txt` anmelden. Bei Bedarf die [optionale SSH-Weiterleitung](#browserzugriff-im-lan) verwenden.
-2. Für die **Zentrale** die eigene Adresse für Sammler, den Port der Webverwaltung und den Benutzernamen des Inhabers (Owner) festlegen. Der Vorschlag ist `admin`. Bei **Client** die Adresse der Zentrale, das individuelle ZIP und die gewünschten Quellen angeben. Auf dem Mac steht die Zentrale zur Verfügung.
-3. Nach der Bestätigung startet die gewählte Rolle im Vordergrund. An der Zentrale mit dem gewählten Namen und dem Passwort der Einrichtung anmelden. Anschließend [das Passwort ändern und Benutzer anlegen](Benutzer.md). Beim Client endet die Weboberfläche. Kontakt und erste Daten in der Zentrale kontrollieren.
+1. Im Browser auf dem Gerät [http://127.0.0.1:8787/](http://127.0.0.1:8787/) öffnen. Vor der Rollenwahl im Anmeldedialog des Browsers (HTTP Basic) `admin` und den Einrichtungscode aus `arguswacht-data/private/admin-password.txt` eingeben. Bei Bedarf die [optionale SSH-Weiterleitung](#browserzugriff-im-lan) verwenden.
+2. Für die **Zentrale** die eigene Adresse für Sammler, den Port der Webverwaltung und den Benutzernamen des Inhabers (Owner) festlegen. Der Vorschlag ist `admin`. Das eigene Passwort zweimal eingeben. Es muss sich vom Code unterscheiden, mindestens 16 Zeichen lang sein und darf höchstens 1024 Byte umfassen. Bei **Client** die Adresse der Zentrale, das individuelle ZIP und die gewünschten Quellen angeben. Auf dem Mac steht die Zentrale zur Verfügung.
+3. Nach der Bestätigung startet die gewählte Rolle im Vordergrund. An der Zentrale mit dem gewählten Namen und dem selbst festgelegten Passwort anmelden. Anschließend [persönliche Benutzerkonten anlegen](Benutzer.md#rechte-vergeben). Beim Client endet die Weboberfläche. Kontakt und erste Daten in der Zentrale kontrollieren.
 
 Weitere Starts mit demselben Programm verwenden die gespeicherte Rolle. Die Webeinrichtung speichert das gesamte Verzeichnis `arguswacht-data/` neben der Programmdatei. Dieses Verzeichnis beim Update behalten. Für [Docker](../docker.md) gelten die HTTPS-Adresse und der Datenpfad im Volume.
 

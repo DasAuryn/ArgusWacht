@@ -24,13 +24,15 @@ func initialPassword(private string) (string, error) {
 	defer clear(raw)
 	password := strings.TrimSpace(string(raw))
 	if err != nil || len(password) < 16 {
-		return "", errors.New("Erstpasswort und Zugriffsrechte für private/admin-password.txt prüfen")
+		return "", errors.New("Einrichtungscode und Zugriffsrechte für private/admin-password.txt prüfen")
 	}
 	return password, nil
 }
 
-func initializeOwner(private, username string) error {
-	password, err := initialPassword(private)
+// The terminal installer leaves the owner pending. A protected web setup
+// completes the same one-time claim before publishing installation.json.
+func initializeOwner(private, username, chosen string) error {
+	code, err := initialPassword(private)
 	if err != nil {
 		return err
 	}
@@ -41,11 +43,14 @@ func initializeOwner(private, username string) error {
 	if username == "" {
 		username = "admin"
 	}
-	store, err := users.Open(dir, username, password)
+	store, err := users.OpenPending(dir, username, code)
 	if err != nil {
 		return err
 	}
-	return store.Close()
+	if chosen != "" {
+		_, err = store.ClaimOwner(code, chosen)
+	}
+	return errors.Join(err, store.Close())
 }
 
 // A legacy installation or a manual server imports its single admin login
@@ -57,11 +62,16 @@ func openAccounts(state string, installed *installedServer) (*users.Store, error
 	dir := filepath.Join(state, "users")
 	marker := filepath.Join(state, ".users-initialized")
 	var password string
+	create := users.Open
 	if !exists(dir) {
 		if exists(marker) || installed != nil && installed.owner != "" {
 			return nil, errors.New("Benutzerdatenbank fehlt. state/users aus der Sicherung wiederherstellen")
 		}
 		if installed != nil {
+			// With ARGUSWACHT_ROLE=server a new container skips the wizard.
+			if installed.bridge && !exists(state) {
+				create = users.OpenPending
+			}
 			var err error
 			password, err = initialPassword(filepath.Join(filepath.Dir(state), "private"))
 			if err != nil {
@@ -77,9 +87,19 @@ func openAccounts(state string, installed *installedServer) (*users.Store, error
 			return nil, err
 		}
 	}
-	store, err := users.Open(dir, "admin", password)
+	store, err := create(dir, "admin", password)
 	if err != nil {
 		return nil, err
+	}
+	// A previous installer generated a real owner password. Convert it
+	// only if this exact credential still matches the sole configured owner.
+	if installed != nil && installed.owner != "" {
+		if code, readErr := initialPassword(filepath.Join(filepath.Dir(state), "private")); readErr == nil {
+			if err := store.RequireSetup(installed.owner, code); err != nil {
+				store.Close()
+				return nil, err
+			}
+		}
 	}
 	if !exists(marker) {
 		f, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -181,7 +201,7 @@ func resetPassword(ctx context.Context, args []string, out io.Writer, read func(
 	}
 	fmt.Fprintln(out, "Passwort geändert. Alle bisherigen Sitzungen dieses Kontos sind ungültig.")
 	if target.Role == users.Owner && *root != "" && retireInitialPassword(*root) != nil {
-		fmt.Fprintln(out, "Die ungültige Erstpasswortdatei private/admin-password.txt bitte manuell entfernen.")
+		fmt.Fprintln(out, "Die ungültige Codedatei private/admin-password.txt bitte manuell entfernen.")
 	}
 	return nil
 }
