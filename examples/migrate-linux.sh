@@ -46,6 +46,9 @@ exporter=smart-psa-docker-events.service
 watcher=smart-psa-docker-events.path
 
 directory "${app%/*}"
+# A second administrator must not race the backup or rollback.
+exec 9<"${app%/*}"
+flock -n 9 || fail 'Eine zweite Umstellung läuft oder flock ist nicht verfügbar.'
 directory "$units"
 if absent "$app" && absent "$units/$old.service" && [[ -d $dest && -f $units/$new.service ]]; then
     printf '%s ist bereits unter dem neuen Namen eingerichtet. Keine Änderungen.\n' "$new"
@@ -92,8 +95,16 @@ check_unit() {
         fail "Abweichende oder doppelte systemd-Konfiguration ($unit)."
     before+=("$unit")
     after+=("$next")
-    if systemctl is-active --quiet "$unit"; then running+=(yes); else running+=(no); fi
-    if systemctl is-enabled --quiet "$unit"; then enabled+=(yes); else enabled+=(no); fi
+    case $(systemctl show -p ActiveState --value "$unit") in
+        active) running+=(yes) ;;
+        inactive) running+=(no) ;;
+        *) fail "Dienststatus von $unit zuerst klären. Nur aktive oder gestoppte Dienste umstellen." ;;
+    esac
+    case $(systemctl show -p UnitFileState --value "$unit") in
+        enabled) enabled+=(yes) ;;
+        disabled) enabled+=(no) ;;
+        *) fail "Autostart von $unit vor der Umstellung prüfen." ;;
+    esac
 }
 check_unit "$old.service"
 sed "s/^User=svc_monitor$/User=$old/" "$app/smart-psa.service" | cmp -s - "$units/$old.service" ||
@@ -260,8 +271,13 @@ for i in "${!before[@]}"; do
 done
 restore_units new
 if [[ ${running[0]} == yes ]]; then
-    sleep 3
-    systemctl is-active --quiet "$new.service" || fail 'ArgusWacht ist nach dem Start nicht aktiv.'
+    # Check across the collector worker's startup window, before the
+    # standard ten-second systemd restart can conceal an early crash.
+    for ((attempt=0;attempt<8;attempt++)); do
+        sleep 1
+        systemctl is-active --quiet "$new.service" || fail 'ArgusWacht ist nach dem Start nicht aktiv.'
+    done
 fi
 trap - EXIT INT TERM
-printf 'Umstellung auf %s abgeschlossen. Konto, Gruppe und Daten unter %s sind einsatzbereit.\n' "$new" "$dest"
+printf 'Umstellung auf %s abgeschlossen. Dienstkonto und Gruppe heißen %s. Daten unter %s.\n' "$new" "$new" "$dest"
+if [[ ${running[0]} == no ]]; then printf '%s bleibt gestoppt.\n' "$new.service"; fi

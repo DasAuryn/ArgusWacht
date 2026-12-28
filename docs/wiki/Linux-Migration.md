@@ -50,7 +50,7 @@ Das Skript legt unter `/opt/arguswacht-migration-<Rolle>.<Zufall>` eine nur für
 
 ## Betrieb prüfen
 
-Das Skript übernimmt die bisherige Autostart-Einstellung und startet die zuvor laufenden Dienste wieder. Ein zuvor gestoppter Dienst bleibt gestoppt.
+Bei fehlgeschlagenen Diensten oder laufenden Startversuchen bricht die Vorprüfung ab. Das Skript übernimmt die bisherige Autostart-Einstellung und startet die zuvor laufenden Dienste wieder. Ein zuvor gestoppter Dienst bleibt gestoppt.
 
 | Rechner | Prüfung nach erfolgreicher Umstellung |
 | --- | --- |

@@ -30,6 +30,10 @@ func TestLinuxMigration(t *testing.T) {
 		{"server", "success", false},
 		{"client", "success", true},
 		{"client", "stopped", false},
+		{"client", "restarting", false},
+		{"client", "failed", false},
+		{"client", "busy", false},
+		{"client", "empty export directory", false},
 		{"server", "existing directory", false},
 		{"client", "existing service", false},
 		{"server", "existing account", false},
@@ -157,6 +161,14 @@ func TestLinuxMigration(t *testing.T) {
 				enabled("smart-psa-docker-events.path")
 			}
 			switch tc.scenario {
+			case "empty export directory":
+				if err := os.Mkdir(root+"/logs/smart-psa", 0710); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(app + "/setup-docker-export.sh"); err != nil {
+					t.Fatal(err)
+				}
+				write(app+"/register-service.sh", "role='client'\njournal='yes'\nlogs=''\n", 0600)
 			case "existing directory":
 				write(dest+"/preserve", "unrelated", 0600)
 			case "existing service":
@@ -207,7 +219,7 @@ func TestLinuxMigration(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for _, name := range []string{"id", "getent", "usermod", "groupmod", "systemctl", "stat", "find", "realpath", "chown", "cp", "mv", "rm", "mktemp", "chmod", "mkdir", "install", "uname", "sleep", "sudo"} {
+			for _, name := range []string{"id", "getent", "usermod", "groupmod", "systemctl", "stat", "find", "realpath", "chown", "cp", "mv", "rm", "mktemp", "chmod", "mkdir", "install", "uname", "sleep", "sudo", "flock"} {
 				write(bin+"/"+name, migrationMock, 0700)
 			}
 			rewrite := strings.NewReplacer(
@@ -234,7 +246,7 @@ func TestLinuxMigration(t *testing.T) {
 			out, err := cmd.CombinedOutput()
 			calls := read(root + "/calls")
 			absent(root + "/ran-old-helper")
-			if (err == nil) != (tc.scenario == "success" || tc.scenario == "stopped") {
+			if (err == nil) != (tc.scenario == "success" || tc.scenario == "stopped" || tc.scenario == "empty export directory") {
 				t.Fatalf("unexpected migration result: %v\n%s\n%s", err, out, calls)
 			}
 			if err != nil {
@@ -257,6 +269,13 @@ func TestLinuxMigration(t *testing.T) {
 				absent(unit)
 				absent(dest + "/smart-psa.service")
 				helper := read(dest + "/register-service.sh")
+				if tc.scenario == "empty export directory" {
+					absent(root + "/logs/smart-psa")
+					info, err := os.Stat(root + "/logs/arguswacht")
+					if err != nil || !info.IsDir() || !strings.Contains(helper, "docker='no'") {
+						t.Fatal("failed to preserve existing directory and on-demand mode", err)
+					}
+				}
 				if strings.Contains(helper, "ran-old-helper") || !strings.Contains(helper, "role='"+tc.role+"'") ||
 					tc.docker && !strings.Contains(helper, "logs='"+root+"/logs/arguswacht/docker.jsonl'") {
 					t.Fatal("registration helper not regenerated with original sources")
@@ -335,6 +354,7 @@ case "$tool" in
         ;;
     uname) echo Linux ;;
     sleep|chown) : ;;
+    flock) [ "$CASE" != busy ] ;;
     getent)
         case "$1" in passwd|group) db=$ROOT/$1 ;; *) exit 2 ;; esac
         awk -F: -v name="$2" '$1==name || $3==name {print; found=1} END{exit !found}' "$db"
@@ -372,6 +392,13 @@ case "$tool" in
             show)
                 service=$4
                 case "$2" in
+                    ActiveState)
+                        case "$CASE" in
+                            restarting) echo activating ;;
+                            failed) echo failed ;;
+                            *) if [ -f "$ROOT/active/$service" ]; then echo active; else echo inactive; fi ;;
+                        esac ;;
+                    UnitFileState) if [ -f "$ROOT/enabled/$service" ]; then echo enabled; else echo disabled; fi ;;
                     FragmentPath) [ ! -f "$ROOT/units/$service" ] || echo "$ROOT/units/$service" ;;
                     DropInPaths) if [ "$CASE" = drop-in ] && [ "$service" = "$OLD.service" ]; then echo override.conf; fi ;;
                     LoadState) if [ -e "$ROOT/units/$service" ]; then echo loaded; else echo not-found; fi ;;
