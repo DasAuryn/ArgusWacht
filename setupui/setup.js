@@ -154,7 +154,8 @@ function review(event) {
   addRow(server ? 'Adresse für Clients' : 'Zentrale', address.value);
   if (server) {
     addRow('Webverwaltung', consoleAddress());
-    byId('startHint').textContent = 'Die Zentrale startet mit den bisherigen Anmeldedaten. Du kannst anschließend Server hinzufügen und Alarmregeln festlegen.';
+    addRow('Inhaber', byId('owner').value);
+    byId('startHint').textContent = 'Nach dem Start meldest du dich mit dem angezeigten Benutzernamen und dem Passwort der Ersteinrichtung an.';
   } else {
     addRow('Zertifikat', byId('identity').files[0].name);
     addRow('Funkmessung', byId('meshstick').checked ? 'Erlaubt' : 'Aus');
@@ -190,6 +191,7 @@ async function save() {
   form.set('role', role);
   if (role === 'server') {
     form.set('server', byId('address').value);
+    form.set('owner', byId('owner').value);
     if (!config.container) form.set('web', byId('web').value);
   } else {
     form.set('server', byId('target').value);

@@ -48,8 +48,12 @@ bad=$(/usr/bin/find "$root" \( ! -user root -o -acl -o ! \( \
     \( -type d -perm 0700 \) -o \( -type f -links 1 \( -perm 0600 -o -perm 0700 \) \) \
     \) \) -print -quit)
 [ -z "$bad" ] || fail 'Nur eine frische, von root angelegte Installation ohne Verknüpfungen und ACLs verwenden.'
-state=$(/usr/bin/find "$root/state" -mindepth 1 -print -quit)
-[ -d "$root/state" ] && [ -z "$state" ] || fail 'Nur vor dem ersten Start mit leerem state registrieren.'
+# Only the account database exists before the server's first start.
+bad=$(/usr/bin/find state ! \( \
+    \( -type d -perm 0700 \( -path state -o -path state/users \) \) -o \
+    \( -type f -perm 0600 -links 1 -path state/users/users.sqlite \) \
+    \) -print -quit)
+[ -z "$bad" ] && [ -s state/users/users.sqlite ] || fail 'Zentrale nur vor dem ersten Start mit frischer Benutzerdatenbank einrichten.'
 [ "$(/usr/bin/plutil -extract role raw "$root/installation.json")" = server ] || fail 'Serverinstallation erforderlich.'
 mode=$1
 set -- "$root/installation.json" "$root/private/admin-password.txt" \
@@ -94,7 +98,7 @@ trap '/bin/rm -f "$tmp"' EXIT
 /bin/chmod 0644 "$tmp"
 
 /bin/chmod 0400 "$@"
-/usr/sbin/chown "$uid" "$@" "$root/state"
+/usr/sbin/chown "$uid" "$@" state/users/users.sqlite state/users state
 /bin/chmod +a "user:$account allow read,readattr,execute" "$root/monitor"
 /bin/chmod +a "user:$account allow search,readattr" "$root/private/server" "$root/private" "$root"
 /bin/ln "$tmp" "$plist"

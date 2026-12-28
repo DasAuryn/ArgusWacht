@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Smart PSA GmbH -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Anmelden · ArgusWacht</title>
+    <link rel="stylesheet" href="/login.css" />
+    <script defer src="/login.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <svg viewBox="12 9 72 78" width="38" height="42" fill="none" aria-hidden="true">
+          <path fill="white" d="M48 13 78 24V44Q78 69 48 83Q18 69 18 44V24Z"/>
+          <path fill="#102943" d="M48 19 72 28V44Q72 65 48 76Q24 65 24 44V28Z"/>
+          <path fill="white" d="M27 45Q48 20 69 45Q48 70 27 45Z"/>
+          <circle cx="48" cy="45" r="10" fill="#e54538"/>
+          <circle cx="48" cy="45" r="5" fill="#102943"/>
+          <circle cx="51" cy="42" r="2" fill="white"/>
+        </svg>
+        ArgusWacht
+      </header>
+      <form method="post" id="login">
+        <h1>An der Zentrale anmelden</h1>
+        <label for="username">Benutzername</label>
+        <input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="64" required autofocus />
+        <label for="password">Passwort</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" maxlength="1024" required />
+        <p id="error" role="alert" hidden></p>
+        <button type="submit">Anmelden</button>
+        <details>
+          <summary>Passwort vergessen?</summary>
+          <p>Der Owner kann dir in der Benutzerverwaltung ein neues Passwort geben.</p>
+          <p>Als Owner kannst du das Passwort im Terminal der Zentrale mit <code>monitor reset-password</code> zurücksetzen.</p>
+        </details>
+        <noscript>Bitte aktiviere JavaScript, um dich anzumelden.</noscript>
+      </form>
+    </main>
+  </body>
+</html>

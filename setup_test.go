@@ -116,6 +116,7 @@ func TestFirstRunContainerAndRestart(t *testing.T) {
 		t.Fatal("no restart signal")
 	}
 	wantRole("server")
+	checkInstalledOwner(t, w.dir, "admin", password)
 	if _, err := w.prepare(); err == nil {
 		t.Fatal("setup reopened")
 	}
@@ -126,9 +127,64 @@ func TestFirstRunContainerAndRestart(t *testing.T) {
 		t.Fatal("accepted IP change")
 	}
 	after, err := initializeContainer(w.dir, w.ip)
-	if err != nil || after != password {
-		t.Fatal("admin login did not survive", err)
+	if err != nil || after != "" {
+		t.Fatal("container still requested a bootstrap password", err)
 	}
+}
+
+func TestFirstRunContainerOwner(t *testing.T) {
+	w := setupWizard{dir: t.TempDir(), platform: "linux", ip: "192.168.10.8", web: 8788}
+	password, err := w.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(w.dir, "private")
+	state := filepath.Join(w.dir, "state")
+	key := filepath.Join(private, "server", "key.pem")
+	before, err := os.ReadFile(key)
+	if err != nil || exists(state) {
+		t.Fatal("unexpected initial identity", err)
+	}
+	h := w.handler(password, make(chan struct{}))
+	form := map[string]string{"role": "server", "server": w.ip, "owner": "Leitung-01"}
+	if got := setupRequest(t, w, h, password, form, nil, func(r *http.Request) {
+		r.SetBasicAuth(form["owner"], password)
+	}); got.Code != 401 {
+		t.Fatal("setup did not require the temporary admin login")
+	}
+	form["owner"] = "invalid name"
+	if got := setupRequest(t, w, h, password, form, nil, nil); got.Code != 400 {
+		t.Fatal("invalid username accepted")
+	}
+	form["owner"] = "Leitung-01"
+	if err := os.Mkdir(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := setupRequest(t, w, h, password, form, nil, nil); got.Code < 400 || !exists(state) {
+		t.Fatal("wizard accepted or removed existing state")
+	}
+	if err := os.Remove(state); err != nil {
+		t.Fatal(err)
+	}
+	passFile := filepath.Join(private, "admin-password.txt")
+	if err := os.Remove(passFile); err != nil {
+		t.Fatal(err)
+	}
+	if got := setupRequest(t, w, h, password, form, nil, nil); got.Code < 400 || exists(state) ||
+		exists(filepath.Join(w.dir, "installation.json")) || exists(filepath.Join(private, ".applying")) {
+		t.Fatal("failed owner creation left a partial installation")
+	}
+	if err := os.WriteFile(passFile, []byte(password+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := setupRequest(t, w, h, password, form, nil, nil); got.Code != 200 || !strings.Contains(got.Body.String(), form["owner"]) {
+		t.Fatal("missing confirmation for the selected owner", got.Code)
+	}
+	after, err := os.ReadFile(key)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("Docker setup identity changed", err)
+	}
+	checkInstalledOwner(t, w.dir, form["owner"], password)
 }
 
 func TestFirstRunClient(t *testing.T) {
@@ -167,6 +223,13 @@ func TestFirstRunClient(t *testing.T) {
 		t.Fatal("invalid receiver opt-in")
 	}
 	values["meshstick"] = "1"
+	for _, owner := range []string{"", "admin"} {
+		values["owner"] = owner
+		if got := setupRequest(t, w, handler, pass, values, zip, nil); got.Code != 400 {
+			t.Fatal("client accepted an owner")
+		}
+	}
+	delete(values, "owner")
 	if got := setupRequest(t, w, handler, pass, values, zip, nil); got.Code != 200 {
 		t.Fatal(got.Body.String())
 	}
@@ -177,8 +240,8 @@ func TestFirstRunClient(t *testing.T) {
 	if _, err := identity.Client(filepath.Join(w.dir, "private", "identity")); err != nil {
 		t.Fatal(err)
 	}
-	if exists(filepath.Join(w.dir, "private", "admin-password.txt")) {
-		t.Fatal("setup password retained")
+	if c.Owner != "" || exists(filepath.Join(w.dir, "state", "users")) || exists(filepath.Join(w.dir, "private", "admin-password.txt")) || exists(filepath.Join(w.dir, "private", "server")) {
+		t.Fatal("server credentials retained on client")
 	}
 	if _, err := w.prepare(); err == nil {
 		t.Fatal("client setup reopened")

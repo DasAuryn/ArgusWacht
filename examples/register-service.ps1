@@ -21,6 +21,7 @@ if (-not ($NewAccount -or $ExistingAccount -or $Credential)) {
 }
 $program = Join-Path $PSScriptRoot 'monitor.exe'
 $config = Join-Path $PSScriptRoot 'installation.json'
+$state = Join-Path $PSScriptRoot 'state'
 foreach ($file in $program, $config) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Datei fehlt: $file" }
 }
@@ -39,6 +40,25 @@ switch -CaseSensitive ($installation.role) {
     'server' {
         $name = 'SmartPSAServer'
         $display = 'Smart PSA Server'
+        # Modify on state is inherited by the database and SQLite sidecars.
+        # Check each level before descending or changing any ACLs.
+        $entry = Get-Item -LiteralPath $state -Force
+        if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw 'Keine Verknuepfungen in state verwenden.'
+        }
+        foreach ($expected in 'users', 'users.sqlite') {
+            $entries = @(Get-ChildItem -LiteralPath $entry.FullName -Force)
+            if ($entries.Count -ne 1 -or $entries[0].Name -cne $expected) {
+                throw 'Zentrale nur vor dem ersten Start mit frischer Benutzerdatenbank einrichten.'
+            }
+            $entry = $entries[0]
+            if ($entry.LinkType -or ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
+                $entry.PSIsContainer -ne ($expected -eq 'users') -or
+                (Get-Acl -LiteralPath $entry.FullName).AreAccessRulesProtected) {
+                throw 'Benutzerdatenbank und vererbte Zugriffsrechte in state pruefen.'
+            }
+        }
+        if ($entry.Length -eq 0) { throw 'Benutzerdatenbank ist leer.' }
     }
     default { throw 'Rolle in installation.json muss client oder server sein' }
 }
@@ -103,7 +123,6 @@ function Grant-SmartPSAServiceAccess([string] $Path, [System.Security.AccessCont
 }
 
 # Set required installation ACLs before registering. Optional source rights follow.
-$state = Join-Path $PSScriptRoot 'state'
 $oldRoot = Get-Acl -LiteralPath $PSScriptRoot
 $oldState = Get-Acl -LiteralPath $state
 try {

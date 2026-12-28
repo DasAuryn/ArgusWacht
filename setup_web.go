@@ -199,7 +199,7 @@ func (w setupWizard) handler(password string, saved chan struct{}) http.Handler 
 		}
 		result := map[string]string{"message": "Client eingerichtet. Den Kontakt und die aktivierten Quellen in der Zentrale prüfen."}
 		if c.Role == "server" {
-			result["message"] = "Die Zentrale startet. Für die Verwaltung gelten dieselben Zugangsdaten."
+			result["message"] = fmt.Sprintf("Die Zentrale startet. Melde dich in der Webverwaltung als Inhaber „%s“ mit dem Passwort der Ersteinrichtung an.", c.initialOwner())
 			result["url"] = origin + "/"
 			if !w.container() {
 				result["url"] = "http://127.0.0.1:" + strconv.Itoa(c.Web) + "/"
@@ -219,11 +219,15 @@ func readSetup(r *http.Request) (installation, []byte, error) {
 	form := r.MultipartForm
 	defer form.RemoveAll()
 	for field, values := range form.Value {
-		if !slices.Contains([]string{"role", "server", "web", "sources", "meshstick"}, field) || len(values) != 1 || len(values[0]) > 512 {
+		if !slices.Contains([]string{"role", "server", "web", "owner", "sources", "meshstick"}, field) || len(values) != 1 || len(values[0]) > 512 {
 			return c, nil, invalid
 		}
 	}
 	c.Role, c.Server, c.Sources = r.PostForm.Get("role"), r.PostForm.Get("server"), r.PostForm.Get("sources")
+	if c.Role != "server" && r.PostForm.Has("owner") {
+		return c, nil, invalid
+	}
+	c.Owner = r.PostForm.Get("owner")
 	if value := r.PostForm.Get("meshstick"); value != "" {
 		if c.Role != "client" || value != "1" {
 			return c, nil, invalid

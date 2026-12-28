@@ -10,6 +10,7 @@
 - [Anforderungen und Ports](Anforderungen.md)
 - [Docker Compose](../docker.md)
 - [Server und Client installieren](Installation.md)
+- [Benutzer und Passwörter](Benutzer.md)
 - [Server hinzufügen](Server.md)
 - [Statische Serverliste](Serverliste.md)
 

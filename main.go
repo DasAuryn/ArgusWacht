@@ -61,6 +61,7 @@ var demoSequences []byte
 const usage = `Aufruf: monitor <Aktion> [Optionen]
   setup      Webassistent für Zentrale oder Client (auch ohne Argumente)
   install    Installation mit optionaler Dienstregistrierung im Terminal
+  reset-password  Passwort eines Kontos lokal auf der Zentrale zurücksetzen
   version    Version und Zielplattform anzeigen
   container  Docker mit ARGUSWACHT_LAN_IP starten
   start      Die eingerichtete Rolle aus dem Programmordner starten
@@ -108,6 +109,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return containerCommand(ctx, args, out)
 	case "install":
 		return install(args[1:], os.Stdin, out, runtime.GOOS)
+	case "reset-password":
+		err := resetPassword(ctx, args[1:], out, readNewPassword)
+		if errors.Is(err, context.Canceled) {
+			return errors.New("Passwort-Reset abgebrochen. Keine Änderung vorgenommen")
+		}
+		return err
 	case "start":
 		return startInstallation(ctx, args[1:], out)
 	case "_gpu-worker":
@@ -146,9 +153,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 }
 
 type installedServer struct {
-	bridge   bool
-	password string
-	ready    func()
+	bridge bool
+	owner  string
+	ready  func()
 }
 
 // Keep diagnostic details in the local, access-controlled console. Avoid
@@ -278,14 +285,21 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		log.Info("Zertifikate erstellt", "directory", dir, "hosts", len(hosts), "server", server)
 		return nil
 	}
-	var password string
-	if installed != nil {
-		password = installed.password
-	} else if !isDemo {
-		password = os.Getenv("MONITOR_ADMIN_PASSWORD")
-	}
-	if !isDemo && len(password) < 16 {
-		return errors.New("MONITOR_ADMIN_PASSWORD für admin mit mindestens 16 Zeichen setzen")
+	var learning console.Learning
+	var tlsConfig *tls.Config
+	if !isDemo {
+		tlsConfig, err = identity.Server(dir)
+		if err != nil {
+			return err
+		}
+		learning.Users, err = openAccounts(state, installed)
+		if err != nil {
+			return err
+		}
+		defer func() { runErr = errors.Join(runErr, learning.Users.Close()) }()
+		if installed != nil {
+			learning.RetirePassword = func() error { return retireInitialPassword(filepath.Dir(state)) }
+		}
 	}
 	var device *gpu.Engine
 	if gpu.Supported && !isDemo && (corpus == "" || modelPath != "") {
@@ -316,7 +330,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, profiles.Flush(cfg.Hosts)) }()
-	learning := console.Learning{Store: profiles, Directory: accounts != nil, GPU: device}
+	learning.Store, learning.Directory, learning.GPU = profiles, accounts != nil, device
 	learning.Spectrum, err = spectrum.Open(state, isDemo, cfg.SpectrumTargets, log)
 	if err != nil {
 		log.Error("Funküberwachung nicht verfügbar", "error", err)
@@ -369,10 +383,6 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	var archive *incidents.Store
 	bridge := installed != nil && installed.bridge
 	if !isDemo {
-		tlsConfig, err := identity.Server(dir)
-		if err != nil {
-			return err
-		}
 		collectorAddress = clientAddress(listen, tlsConfig)
 		serverCA, err = os.ReadFile(filepath.Join(dir, "ca.pem"))
 		if err != nil {
@@ -423,7 +433,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		listeners = append(listeners, ln)
 	}
 	if !isDemo {
-		if collectorAddress != "" && password != "" {
+		if collectorAddress != "" && learning.Users != nil {
 			learning.Pairing, err = pairing.Attach(ctx, servers[0], cfg, collectorAddress, serverCA)
 			if err != nil {
 				log.Warn("Client-Kopplung nicht verfügbar", "error", err)
@@ -474,14 +484,14 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		if learning.Spectrum != nil {
 			mux.HandleFunc("POST /v1/{platform}/spectrum", link.SpectrumHandler(cfg, learning.Spectrum))
 		}
-		if collectorAddress != "" && password != "" {
+		if collectorAddress != "" && learning.Users != nil {
 			learning.Updates = updates.Open(state, cfg)
 			mux.Handle("/v1/updates/", learning.Updates)
 		}
 		mux.Handle("/", servers[0].Handler)
 		servers[0].Handler = mux
 	}
-	web.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, password, log, learning, collectorAddress, lanHost)
+	web.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, "", log, learning, collectorAddress, lanHost)
 	done := make(chan error, len(servers))
 	for i, s := range servers {
 		ln := listeners[i]

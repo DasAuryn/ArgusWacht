@@ -5,6 +5,7 @@
 
 | Beobachtung | Nächster Schritt |
 | --- | --- |
+| Anmeldung an der Webverwaltung scheitert | Den bei der Einrichtung gewählten Namen und den Kontostatus prüfen. Falls nötig das [Passwort an der Zentrale zurücksetzen](Benutzer.md#passwort-zurücksetzen). |
 | SSH-Hostschlüssel nicht abrufbar | Adresse, Port, DNS-Auflösung und [Zieltyp](SSH.md) prüfen. Den Fingerabdruck über einen unabhängigen Zugang am Ziel vergleichen. |
 | SSH-Anmeldung erfolgreich, Systemprotokoll nicht lesbar | Leserechte des Dienstkontos für das Systemjournal oder das Windows-Sicherheitsprotokoll prüfen. Bei ausgeschalteter Überwachung **SSH-Zugang testen** verwenden. |
 | Docker läuft, aber Ereignisse fehlen | In der Übersicht den Schalter, die [Exportdatei und den Exportdienst](Dienste.md#docker-mit-einem-lesekonto) prüfen. Die Diensteliste allein bestätigt keinen laufenden Export. |
@@ -20,7 +21,7 @@
 
 ## Konfiguration und Sicherungen
 
-Bei einer Sicherung die Daten in `private/` und `state/` zusammenhalten. Vor dem Kopieren der Ereignisdatenbank den Dienst geplant beenden. Für Container die Hinweise zur [Sicherung des Volumes](../docker.md#daten-sicherung-und-updates) beachten. Die [Aufbewahrungsfristen](Sicherheitsvorfaelle.md#aufbewahrung-der-sicherheitsvorfälle) gelten für die lokale Datenbank und Belege. Kopien in Sicherungen separat berücksichtigen.
+Bei einer Sicherung die Daten in `private/` und `state/` zusammenhalten. Vor dem Kopieren der Ereignisdatenbank und der [Benutzerkonten](Benutzer.md) unter `state/users/` den Dienst geplant beenden. Für Container die Hinweise zur [Sicherung des Volumes](../docker.md#daten-sicherung-und-updates) beachten. Die [Aufbewahrungsfristen](Sicherheitsvorfaelle.md#aufbewahrung-der-sicherheitsvorfälle) gelten für das Ereignisarchiv und Belege. Kopien in Sicherungen separat berücksichtigen.
 
 - Linux-Dienstpasswörter werden mit AES-GCM verschlüsselt in `state/settings.json` gespeichert. Der Schlüssel liegt in `state/ssh-password.key`. Wer beide Dateien lesen kann, kann die Passwörter wiederherstellen. Beide Dateien geschützt sichern. Bei Verlust des Schlüssels müssen die zusammengehörigen Dateien aus einer Sicherung wiederhergestellt werden. Die Weboberfläche liefert keine gespeicherten Passwörter zurück.
 - `state/settings.json` enthält geheime Trigger-URLs und bei Schlüsselanmeldung privates SSH-Schlüsselmaterial in wiederherstellbarer Form. Die Datei ist nicht verschlüsselt. Unter Unix wird die Datei mit Modus `0600` geschrieben. Schlüssel, Konfiguration, Zustandsdateien und Protokolle auf das Dienstkonto beschränken. Unter Windows dafür die NTFS-ACLs setzen. Lokale Protokolle können Konten und IP-Adressen enthalten.

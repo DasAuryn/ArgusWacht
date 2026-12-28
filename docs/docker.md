@@ -22,15 +22,27 @@ Die Webverwaltung ist im Beispiel unter `https://192.168.10.20:8788` erreichbar.
 docker compose exec -T server cat private/server/cert.pem | openssl x509 -noout -fingerprint -sha256
 ```
 
-Das Passwort nur in einem geschützten Terminal abrufen. Der Benutzername lautet `admin`.
+Das Erstpasswort nur in einem geschützten Terminal abrufen. Für den Einrichtungsassistenten lautet der Benutzername `admin`.
 
 ```sh
 docker compose exec -T server cat private/admin-password.txt
 ```
 
-Im Assistenten die Rolle bestätigen. Bei einer bestehenden Docker-Zentrale entfällt die Abfrage. Mit `ARGUSWACHT_ROLE=server` startet ein leeres Volume direkt als Zentrale. Der Wert `client` begrenzt die Auswahl auf den Client und erfordert weiterhin die Kopplung im Browser. Ein nachträglicher Rollenwechsel über die Umgebungsvariable ist ausgeschlossen.
+Im Assistenten **Zentrale** wählen und den Benutzernamen des Inhabers (Owner) festlegen. Danach mit diesem Namen und dem Erstpasswort anmelden. Unter **Benutzer** das Passwort ändern und [persönliche Konten einrichten](wiki/Benutzer.md).
+
+Bei einer bestehenden Docker-Zentrale entfällt die Rollenwahl. Mit `ARGUSWACHT_ROLE=server` startet ein leeres Volume direkt als Zentrale mit dem Inhaber `admin`. Der Wert `client` begrenzt die Auswahl auf den Client und erfordert weiterhin die Kopplung im Browser. Ein nachträglicher Rollenwechsel über die Umgebungsvariable ist ausgeschlossen.
 
 Als Zentrale unter **Server** die Zielsysteme anlegen. Unter **GroupAlarm** die beiden Flows einrichten. Für den [lokalen Alarmempfang](../mobile/README.md) die App separat einschalten und pro Gerät einen QR-Code erzeugen. Das neue Volume enthält zunächst keine bestehenden Ziele oder Trigger. Der Start übernimmt keine Daten einer anderen Installation auf dem Host.
+
+## Passwort zurücksetzen
+
+Bei verlorenem Zugang im Compose-Projektordner ein interaktives Terminal öffnen. Der folgende Befehl setzt das Passwort des Inhabers zurück. Für ein anderes Konto `-user NAME` anhängen. Das neue Passwort zweimal verdeckt eingeben.
+
+```sh
+docker compose exec server arguswacht reset-password -dir /var/lib/arguswacht
+```
+
+Bei einer älteren Zentrale zuerst einmal mit der neuen Version starten. Dabei wird der bisherige Zugang `admin` als Inhaber übernommen. Die Erstpasswortdatei wird nach dem Passwortwechsel entfernt, sofern das Dienstkonto sie löschen darf.
 
 ## Docker als Client
 
@@ -66,9 +78,10 @@ Der Server läuft mit UID/GID 10001, schreibgeschütztem Root-Dateisystem und oh
 
 | Pfad im Volume | Inhalt |
 | --- | --- |
-| `installation.json` | Nach Abschluss der Webeinrichtung die gewählte Rolle und Verbindungsdaten |
-| `private/` | Zertifikate und Schlüssel, auf der Zentrale zusätzlich Adminpasswort und optionale lokale Konfiguration |
+| `installation.json` | Rolle und Verbindungsdaten, bei neuer Webeinrichtung der Zentrale auch der Name des Inhabers |
+| `private/` | Zertifikate und Schlüssel, Erstpasswort und optionale lokale Konfiguration |
 | `state/` | Server, Regeln, Versandziele, SQLite-Archiv, Profile, Versandbelege und App-Kopplungen |
+| `state/users/` | Lokale Benutzerkonten der Zentrale mit Rollen und Passwort-Hashes |
 
 Die Regeln und lokalen Verhaltensprofile sind auch ohne Modell-Dateien nutzbar. Eigene Modelle und Trainingsdaten können als `private/model.json` und `private/training.txt` ergänzt werden. Für den Verzeichnisabgleich gibt es `private/directory.json`. Die Dateien müssen für UID 10001 lesbar sein. Nach Änderungen den Dienst neu starten. Die synthetischen Beispieldaten im Programm sind für die Demo vorgesehen.
 

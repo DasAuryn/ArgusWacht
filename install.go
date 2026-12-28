@@ -29,6 +29,7 @@ import (
 
 	"feuerwache.local/monitor/internal/identity"
 	"feuerwache.local/monitor/internal/pairing"
+	"feuerwache.local/monitor/internal/users"
 )
 
 // The client has no admin credentials, delivery settings or local policy.
@@ -36,8 +37,18 @@ type installation struct {
 	Role      string `json:"role"`
 	Server    string `json:"server"`
 	Web       int    `json:"web,omitempty"`
+	Owner     string `json:"owner,omitempty"`
 	Sources   string `json:"sources,omitempty"`
 	Meshstick bool   `json:"meshstick,omitempty"`
+}
+
+// Only new installations get a default. An absent owner on disk identifies
+// a legacy server that has not yet been migrated.
+func (c installation) initialOwner() string {
+	if c.Role == "server" && c.Owner == "" {
+		return "admin"
+	}
+	return c.Owner
 }
 
 func serverEndpoint(value string) (string, error) {
@@ -87,6 +98,9 @@ func (c *installation) validate(platform string) error {
 	c.Server = addr
 	switch c.Role {
 	case "server":
+		if c.Owner != "" && !users.ValidUsername(c.Owner) {
+			return errors.New("Owner-Benutzername mit 1 bis 64 Zeichen aus A–Z, a–z und 0–9 wählen. Ab dem zweiten Zeichen sind auch Punkt, Bindestrich und Unterstrich erlaubt")
+		}
 		if c.Sources != "" || c.Web < 1 || c.Web > 65535 {
 			return errors.New("Server benötigt einen Webport von 1 bis 65535 und keine lokalen Client-Quellen")
 		}
@@ -95,6 +109,9 @@ func (c *installation) validate(platform string) error {
 			return errors.New("Für Verwaltung und Client-Verbindungen verschiedene Ports wählen")
 		}
 	case "client":
+		if c.Owner != "" {
+			return errors.New("Nur die Zentrale hat einen Owner")
+		}
 		if c.Web != 0 {
 			return errors.New("Die Webverwaltung läuft nur auf dem Server")
 		}
@@ -124,6 +141,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	f.StringVar(&c.Role, "role", "", "Rolle server oder client vorgeben")
 	f.StringVar(&c.Server, "server", "", "Adresse der Zentrale für Clients, DNS-Name oder IP, Standardport 9443")
 	f.IntVar(&c.Web, "web", 0, "Nur Server, lokaler Verwaltungsport (Standard 8787)")
+	f.StringVar(&c.Owner, "owner", "", "Nur Server, Benutzername des Owners der Webverwaltung (Standard admin)")
 	f.BoolVar(&c.Meshstick, "meshstick", false, "USB-Zugriff für Linux-Dienst vorbereiten und beim Client passive Funkmessungen erlauben")
 	f.StringVar(&c.Sources, "sources", "", "Nur Client, lokale Quellen (auto ohne Webprotokolle, z. B. native,nginx,apache für eine eigene Auswahl)")
 	f.StringVar(&account, "account", "none", "Dienst registrieren mit new oder existing, ohne Dienst mit none")
@@ -174,6 +192,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	switch strings.ToLower(c.Role) {
 	case "1", "server":
 		c.Role = "server"
+		c.Owner = c.initialOwner()
 		if supplied["zip"] || supplied["pair"] || supplied["sources"] || initiate || supplied["name"] {
 			return errors.New("-pair, -zip, -request, -name und -sources sind nur für Clients vorgesehen")
 		}
@@ -190,6 +209,9 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 		}
 		if supplied["web"] {
 			return errors.New("-web ist nur für den Server vorgesehen")
+		}
+		if supplied["owner"] {
+			return errors.New("-owner ist nur für den Server vorgesehen")
 		}
 		if initiate && (supplied["pair"] || supplied["zip"]) {
 			return errors.New("-request ohne -pair und -zip verwenden")
@@ -366,7 +388,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	fmt.Fprintln(out, "Programm und Konfiguration liegen in", root)
 	if c.Role == "server" {
 		fmt.Fprintln(out, "Serveradresse für Clients ·", c.Server)
-		fmt.Fprintf(out, "Verwaltung nach dem Start unter http://127.0.0.1:%d/ · Benutzer admin\n", c.Web)
+		fmt.Fprintf(out, "Verwaltung nach dem Start unter http://127.0.0.1:%d/ · Benutzer %s (Owner)\n", c.Web, c.Owner)
 		fmt.Fprintln(out, "Passwortdatei ·", filepath.Join(root, "private", "admin-password.txt"))
 		fmt.Fprintln(out, "Beide GroupAlarm-Versandwege sind zunächst ausgeschaltet.")
 	} else {
@@ -517,6 +539,9 @@ func (c installation) write(root, exe, platform string, importClient func(string
 			return "", err
 		}
 		if err := os.WriteFile(filepath.Join(private, "admin-password.txt"), []byte(rand.Text()+"\n"), 0600); err != nil {
+			return "", err
+		}
+		if err := initializeOwner(private, c.Owner); err != nil {
 			return "", err
 		}
 	}

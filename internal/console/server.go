@@ -34,6 +34,7 @@ import (
 	"feuerwache.local/monitor/internal/remote"
 	"feuerwache.local/monitor/internal/spectrum"
 	"feuerwache.local/monitor/internal/updates"
+	"feuerwache.local/monitor/internal/users"
 )
 
 //go:embed index.html app.css app.js
@@ -92,6 +93,40 @@ func (l *Logs) snapshot() []json.RawMessage {
 	n := copy(messages, l.entries[start:])
 	copy(messages[n:], l.entries[:l.next])
 	return messages
+}
+
+// Keep account administration private to the owner and omit delivery
+// previews from read-only dashboards. Never mutate the shared log entries.
+func (l *Logs) visible(role string) []json.RawMessage {
+	entries := l.snapshot()
+	if role == "" || role == users.Owner {
+		return entries
+	}
+	out := entries[:0]
+	for _, entry := range entries {
+		if bytes.Contains(entry, []byte(`"Benutzerverwaltung"`)) {
+			continue
+		}
+		if role == users.Viewer && bytes.Contains(entry, []byte(`"payload"`)) {
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(entry, &fields) != nil {
+				continue
+			}
+			delete(fields, "payload")
+			entry, _ = json.Marshal(fields)
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func readOnlyServers(hosts []control.ServerView) {
+	for i := range hosts {
+		host := &hosts[i]
+		host.Allow, host.Identities = nil, nil
+		host.Registration = control.Registration{Host: host.Host, Method: host.Method}
+		host.PublicKey, host.PasswordSet = "", false
+	}
 }
 
 func localHost(host string) bool {
@@ -159,19 +194,21 @@ func readPatch(raw []byte) *control.Patch {
 }
 
 type Learning struct {
-	AI        *localai.Manager
-	AIError   bool
-	GPU       *gpu.Engine
-	Providers *provider.Monitor
-	Spectrum  *spectrum.Monitor
-	Mobile    *lanalarm.Hub
-	Pairing   *pairing.Hub
-	Updates   *updates.Hub
-	Outages   func() []policy.Outage
-	Archive   *incidents.Store
-	Store     *behavior.Store
-	Model     string
-	Directory bool
+	Users          *users.Store
+	RetirePassword func() error
+	AI             *localai.Manager
+	AIError        bool
+	GPU            *gpu.Engine
+	Providers      *provider.Monitor
+	Spectrum       *spectrum.Monitor
+	Mobile         *lanalarm.Hub
+	Pairing        *pairing.Hub
+	Updates        *updates.Hub
+	Outages        func() []policy.Outage
+	Archive        *incidents.Store
+	Store          *behavior.Store
+	Model          string
+	Directory      bool
 }
 
 func (l Learning) view(cfg *control.Control) behavior.View {
@@ -372,7 +409,8 @@ func Handler(serverCA []byte, cfg *control.Control, logs *Logs, statusPath, pass
 }
 
 func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, statusPath, password string, log *slog.Logger, learning Learning, collectorAddress string, lanHost ...string) http.Handler {
-	required := password != ""
+	required := password != "" || learning.Users != nil
+	access := newAccess(learning.Users, learning.RetirePassword, log)
 	expected := sha256.Sum256([]byte(password))
 	files := http.FileServer(http.FS(assets))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -389,7 +427,14 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			reject(w, 403, "Ungültiger Host")
 			return
 		}
-		if required {
+		var actor users.User
+		if access != nil {
+			var ok bool
+			actor, ok = access.authorize(w, r)
+			if !ok {
+				return
+			}
+		} else if required {
 			user, pw, ok := r.BasicAuth()
 			actual := sha256.Sum256([]byte(pw))
 			if !ok || user != "admin" || subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {
@@ -508,11 +553,23 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 				outages = learning.Outages()
 			}
 			var pending *pairing.View
-			if required && learning.Pairing != nil && !cfg.View().Demo {
+			if required && actor.Role != users.Viewer && learning.Pairing != nil && !cfg.View().Demo {
 				v := learning.Pairing.View()
 				pending = &v
 			}
-			reply(w, 200, map[string]any{"config": cfg.View(), "hosts": cfg.Servers(), "inventory": inventory, "logs": logs.snapshot(), "collector_address": collectorAddress, "outages": outages, "pairing": pending})
+			config, hosts, address := cfg.View(), cfg.Servers(), collectorAddress
+			if actor.Role == users.Viewer {
+				readOnlyServers(hosts)
+				config.AllowedOrigin, config.EndpointHost, config.MessengerEndpointHost, address = "", "", "", ""
+			}
+			data := map[string]any{
+				"config": config, "hosts": hosts, "inventory": inventory, "logs": logs.visible(actor.Role),
+				"collector_address": address, "outages": outages, "pairing": pending,
+			}
+			if access != nil {
+				data["user"] = actor
+			}
+			reply(w, 200, data)
 		default:
 			reject(w, 404, "Unbekannter Pfad")
 		}

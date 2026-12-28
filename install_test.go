@@ -15,6 +15,7 @@ import (
 
 	"feuerwache.local/monitor/internal/identity"
 	"feuerwache.local/monitor/internal/source"
+	"feuerwache.local/monitor/internal/users"
 )
 
 func TestInstallationEndpoint(t *testing.T) {
@@ -38,6 +39,47 @@ func TestInstallationEndpoint(t *testing.T) {
 	}
 }
 
+func checkInstalledOwner(t *testing.T, root, name, password string) {
+	t.Helper()
+	cfg, err := loadInstallation(root, "linux")
+	if err != nil || cfg.Owner != name {
+		t.Fatal("unexpected owner in installation", err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "installation.json"))
+	if err != nil || bytes.Contains(data, []byte(password)) {
+		t.Fatal("missing configuration or password exposed", err)
+	}
+	store, err := users.Open(filepath.Join(root, "state", "users"), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	u, err := store.Authenticate(name, password)
+	if err != nil || u.Username != name || u.Role != users.Owner {
+		t.Fatal("initial owner could not sign in", err)
+	}
+	if !strings.EqualFold(name, "admin") {
+		if _, err := store.Authenticate("admin", password); err == nil {
+			t.Fatal("temporary setup account still active")
+		}
+	}
+}
+
+func TestInstallationOwner(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "server")
+	const name = "Leitung.Wache-1_A"
+	var out bytes.Buffer
+	if err := install([]string{"-role", "server", "-server", "fw", "-owner", name, "-out", root}, strings.NewReader(""), &out, "linux"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := privateFile(filepath.Join(root, "private", "admin-password.txt"), 1024)
+	password := strings.TrimSpace(string(data))
+	if err != nil || len(password) < 16 || strings.Contains(out.String(), password) || !strings.Contains(out.String(), name) {
+		t.Fatal("missing owner instructions or password exposed", err)
+	}
+	checkInstalledOwner(t, root, name, password)
+}
+
 func TestInstallationWizard(t *testing.T) {
 	base := t.TempDir()
 	server := filepath.Join(base, "Neue Zentrale")
@@ -47,7 +89,7 @@ func TestInstallationWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := loadInstallation(server, "darwin")
-	if err != nil || cfg != (installation{Role: "server", Server: "zentrale.example:10443", Web: 8877}) {
+	if err != nil || cfg != (installation{Role: "server", Server: "zentrale.example:10443", Web: 8877, Owner: "admin"}) {
 		t.Fatal(cfg, err)
 	}
 	passwordFile := filepath.Join(server, "private", "admin-password.txt")
@@ -55,6 +97,7 @@ func TestInstallationWizard(t *testing.T) {
 	if err != nil || len(bytes.TrimSpace(password)) < 16 || bytes.Contains(output.Bytes(), bytes.TrimSpace(password)) {
 		t.Fatal("admin password missing or printed", err)
 	}
+	checkInstalledOwner(t, server, "admin", strings.TrimSpace(string(password)))
 	if !strings.Contains(output.String(), "127.0.0.1:8877") || !strings.Contains(output.String(), "Client") {
 		t.Fatal("missing instructions")
 	}
@@ -84,6 +127,12 @@ func TestInstallationWizard(t *testing.T) {
 			if err := os.WriteFile(zip, archive, 0600); err != nil {
 				t.Fatal(err)
 			}
+			for _, name := range []string{"", "admin"} {
+				args := []string{"-role", "client", "-owner", name, "-server", cfg.Server, "-sources", "native", "-zip", zip, "-out", root}
+				if err := install(args, strings.NewReader(""), io.Discard, platform); err == nil || exists(root) {
+					t.Fatal("client accepted -owner")
+				}
+			}
 			input := strings.NewReader("Client\n" + cfg.Server + "\n\"" + zip + "\"\nnative, mqtt\n0\n" + root + "\n")
 			var out bytes.Buffer
 			if err := install(nil, input, &out, platform); err != nil {
@@ -100,7 +149,7 @@ func TestInstallationWizard(t *testing.T) {
 			if err != nil || !bytes.Equal(pair.Certificates[0].Certificate[0], der) {
 				t.Fatal("wrong client certificate", err)
 			}
-			for _, name := range []string{"private/admin-password.txt", "private/server", "state/settings.json", "private/model.json"} {
+			for _, name := range []string{"private/admin-password.txt", "private/server", "state/users", "state/settings.json", "private/model.json"} {
 				if _, err := os.Stat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
 					t.Fatalf("unexpected client file %s", name)
 				}
@@ -124,6 +173,8 @@ func TestInstallationValidation(t *testing.T) {
 		{"-role", "client", "-zip", "test.zip"},
 		{"-role", "client", "-server", "fw"},
 		{"-role", "client", "-server", "fw", "-web", "9000", "-zip", "test.zip"},
+		{"-role", "server", "-server", "fw", "-owner", ".leitung"},
+		{"-role", "server", "-server", "fw", "-owner", strings.Repeat("x", 65)},
 		{"-role", "server", "-server", "fw", "-web", "9443"},
 		{"-role", "server", "-server", "fw", "-web", "0"},
 		{"-role", "server", "-server", "fw", "-account", "root"},
@@ -144,7 +195,15 @@ func TestInstallationValidation(t *testing.T) {
 func TestInstallationRejectsMixedSettings(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "installation.json")
+	if err := os.WriteFile(path, []byte(`{"role":"server","server":"fw","web":8787}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := loadInstallation(root, "linux"); err != nil || cfg.Owner != "" {
+		t.Fatal("legacy installation no longer recognizable", err)
+	}
 	for _, raw := range []string{
+		`{"role":"client","server":"fw","sources":"native","owner":"admin"}`,
+		`{"role":"server","server":"fw","web":8787,"owner":"invalid name"}`,
 		`{"role":"client","server":"fw","sources":"native","web":8787}`,
 		`{"role":"server","server":"fw","sources":"native","web":8787}`,
 		`{"role":"client","server":"fw","sources":"native","endpoint":"https://example.com"}`,

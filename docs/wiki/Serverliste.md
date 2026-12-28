@@ -26,7 +26,7 @@ Im Beispiel hat die Zentrale die LAN-Adresse `10.40.0.10`. Diese Adresse überal
 
 `init` erzeugt das neue Verzeichnis `private`. Die Zentrale verwendet `private/server`. Auf jeden Zielrechner die passende Binärdatei und **nur dessen** Verzeichnis `private/clients/<Alias>` über einen geschützten Weg kopieren. Dort muss es als `identity` im Arbeitsverzeichnis des Sammlers liegen. Die Verbindung nutzt gegenseitige Zertifikatsprüfung mit TLS 1.3. Der private CA-Schlüssel wird verworfen. Vor Ablauf eines Jahres oder bei Schlüsselverlust den statischen Satz mit `-out` in einem neuen Verzeichnis erzeugen und koordiniert austauschen. Bei einem Wechsel der Server-CA müssen auch die über das Web eingerichteten Sammler die neue `ca.pem` erhalten. Zusätzliche Sammler lassen sich unabhängig davon im Web hinzufügen.
 
-Für den Zugang als `admin` ein zufälliges Passwort mit mindestens 16 Zeichen setzen. In Bash oder Zsh kann es verdeckt eingelesen werden.
+Beim ersten Start für den Inhaber `admin` ein zufälliges Passwort mit mindestens 16 Zeichen setzen. In Bash oder Zsh kann es verdeckt eingelesen werden.
 
 ```sh
 read -rs MONITOR_ADMIN_PASSWORD
@@ -34,7 +34,9 @@ export MONITOR_ADMIN_PASSWORD
 ./monitor serve -listen 10.40.0.10:9443 -web 8787
 ```
 
-Die Verwaltung ist standardmäßig an `127.0.0.1` gebunden. Die [Übersicht](http://127.0.0.1:8787/) direkt auf der Zentrale öffnen. Die erste Inbetriebnahme beginnt im Vorschaumodus.
+Nach dem ersten Lauf die Variable mit `unset MONITOR_ADMIN_PASSWORD` entfernen. Für weitere Starts genügt der `serve`-Befehl mit demselben Zustandsverzeichnis. Die Zentrale liest die [lokalen Konten](Benutzer.md) aus `state/users/`.
+
+Die Verwaltung ist standardmäßig an `127.0.0.1` gebunden. Die [Übersicht](http://127.0.0.1:8787/) direkt auf der Zentrale öffnen und im Browser anmelden. Die erste Inbetriebnahme beginnt im Vorschaumodus. Skripte können weiterhin HTTP Basic mit einem Konto der passenden Rolle verwenden.
 
 Die lokale API liefert mit `GET /api/state` die Einstellungen, den Verbindungsstatus und bis zu 300 Meldungen aus der letzten Stunde. Die vollständigen Trigger-URLs lädt nur die GroupAlarm-Seite über `GET /api/groupalarm` mit dem Header `X-Monitor: 1` vom selben Ursprung. Die Liste `config.rules` enthält alle wirksamen Alarmregeln. Änderungen unter `rules` werden je Regelcode zusammengeführt. Für `POST /api/settings` und `POST /api/servers` sind JSON, der Header `X-Monitor: 1` und die aktuelle `revision` aus `config` erforderlich. Bei HTTP 409 den aktuellen Stand neu laden.
 

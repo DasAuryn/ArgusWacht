@@ -18,6 +18,8 @@ cd ArgusWacht
 
 Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installieren) prüft Go, installiert bei Bedarf eine eigene Kopie für ArgusWacht und startet den Einrichtungsdialog. Unter Linux wählt ihr **Zentrale** oder **Client**, auf dem Mac **Zentrale**. Für einen neuen Client in der Zentrale **Server → Neue Clientanfragen zulassen** einschalten. Im Installer die Adresse der Zentrale eingeben, den ZIP-Pfad mit Enter überspringen und [die Nummer vergleichen](docs/wiki/Installation.md#client-per-nummer-koppeln). Unter Linux startet der Installer den gewählten Systemdienst automatisch. Die Überwachung schaltet ihr in der Zentrale ein.
 
+Für eine neue Zentrale könnt ihr den Namen des Inhabers (Owner) mit `./install.sh -owner leitung` wählen. Standard ist `admin`. Das Erstpasswort steht im Installationsordner unter `private/admin-password.txt`. Nach der Anmeldung könnt ihr das Passwort ändern und [persönliche Konten mit passenden Rechten einrichten](docs/wiki/Benutzer.md).
+
 ## Lokal ausprobieren
 
 Im Projektverzeichnis mit Go ab 1.26.0 starten und [http://127.0.0.1:8787](http://127.0.0.1:8787/) öffnen.
