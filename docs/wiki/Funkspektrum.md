@@ -1,16 +1,28 @@
 <!-- Copyright (c) 2026 Smart PSA GmbH -->
 <!-- SPDX-License-Identifier: MIT -->
 
-# Funkspektrum mit Meshsticks überwachen
+# Funkspektrum überwachen
 
-Ein Stick an der Zentrale kann zum Beispiel EU 868 überwachen, während ein zweiter am Client in der Wache einen TETRA-Downlink beobachtet. Beide messen unabhängig. Die Zentrale wertet alle Messungen aus, auch bei geschlossenem Browser. Die [Webdemo](Demo.md) zeigt beide Fälle ohne USB-Zugriff und Versand.
+Mit ArgusWacht könnt ihr prüfen, ob eine Frequenz über längere Zeit belegt ist, der Pegel ungewöhnlich ansteigt oder ein erwarteter Träger fehlt. Die Zentrale wertet die Messungen auch bei geschlossenem Browser aus.
+
+Pro aktivem Band braucht ihr einen kompatiblen USB-Funkempfänger, zum Beispiel einen Meshstick mit CH341 und SX1262. So könnt ihr an der Zentrale TETRA und an einem Client gleichzeitig EU 868 beobachten. Die Empfänger messen ausschließlich die Signalstärke.
+
+## Ohne Hardware ausprobieren
+
+Öffnet das [Funkspektrum in der Live-Demo](https://www.arguswacht.de/demo/index.html#spectrum). Die Pegelkurven und der Wasserfall zeigen simulierte Messungen. Alle Änderungen bleiben bis zum Neuladen im Browser. Es werden keine Nachrichten oder Alarme verschickt.
+
+1. Bei **TETRA** unter **Funklage** erst **Normalbetrieb**, dann **Pegelanstieg** oder **Träger fehlt** wählen. Bei **EU 868** lässt sich eine **Dauerbelegung** simulieren.
+2. Mit **Zur Warnung** und **Zum Alarm** die Wartezeit überspringen. Unter **Vorfälle ansehen** den simulierten Verlauf prüfen. Die Standardwerte sind **60 Sekunden bis zum Messenger-Hinweis** und **300 Sekunden bis zum Alarm**, jeweils ab der ersten Auffälligkeit.
+3. Über **Bearbeiten** die Fristen pro Band ändern. Mit **Messausfall** prüfen, wie die Anzeige bei ausbleibenden Messwerten aussieht.
+
+Die [lokale Demo](Demo.md) verwendet für ihre beiden schreibgeschützten Beispielbänder verkürzte Fristen von 10 und 30 Sekunden.
 
 ## Band vorbereiten
 
 1. **Funkspektrum → + Band hinzufügen** öffnen. Einen kurzen Namen vergeben und die **Zentrale** oder einen registrierten Client auswählen. SSH-Ziele können keine Messaufträge empfangen.
-2. Den Bandplan wählen. Für einen einzigen Messpunkt dieselbe Frequenz als Start und Ende eintragen. Komma und Punkt sind möglich. Bis der Stick bereit ist, den USB-Port leer lassen und **Messung einschalten** ausgeschaltet lassen.
+2. Den Bandplan wählen. Für einen einzigen Messpunkt dieselbe Frequenz als Start und Ende eintragen. Komma und Punkt sind möglich. Bis der Empfänger bereit ist, den USB-Port leer lassen und **Messung einschalten** ausgeschaltet lassen.
 3. Die Auswertung wählen. Für einen normalerweise freien Kanal eignet sich **Dauerbelegung**. Für ein normalerweise vorhandenes Signal eignet sich **Lernend**. Schwelle, Abweichung und beide Fristen festlegen. **Band speichern**.
-4. Den passenden Stick anschließen und über **Bearbeiten** seinen USB-Port auswählen. Den Anschluss bei mehreren gleichen Sticks durch einzelnes Anstecken prüfen. **Messung einschalten** und speichern. Je aktivem Band ist ein eigener Stick erforderlich. Bis zu 64 Pläne und 16 aktive Sticks je Messstelle sind möglich.
+4. Den passenden Empfänger anschließen und über **Bearbeiten** seinen USB-Port auswählen. Den Anschluss bei mehreren gleichen Empfängern durch einzelnes Anstecken prüfen. **Messung einschalten** und speichern. Je aktivem Band ist ein eigener Empfänger erforderlich. Bis zu 64 Pläne und 16 aktive Empfänger je Messstelle sind möglich.
 5. Nach den ersten Durchläufen die Pegelkurve, die Dauer eines Durchlaufs und den Wasserfall prüfen. Die Belegung bezeichnet den Anteil der Messpunkte ab der Schwelle im aktuellen Durchlauf. Der Wasserfall zeigt bis zu 60 im Browser empfangene Durchläufe. Die neueste Zeile steht oben.
 
 | Profil | Messpunkte im vollständigen Plan | Schritt |
@@ -25,11 +37,11 @@ Start und Ende müssen auf dem gewählten Raster liegen. Pro Durchlauf sind höc
 
 ## Nachmessungen bei TETRA
 
-Im Modus **Dauerbelegung** beginnen die Nachmessungen, sobald der Pegel die Schwelle erreicht. Im Modus **Lernend** beginnen sie bei einem ungewöhnlichen Pegelanstieg gegenüber der gelernten Referenz. Der Stick prüft bis zu drei auffällige Frequenzen jeweils bis zu zwölfmal zusätzlich, verteilt über den nächsten Durchlauf. Länger auffällige Frequenzen haben Vorrang, bei gleichem Beginn die stärkeren. Der Stick misst weiterhin das ganze eingestellte Band. Ein Durchlauf kann dadurch etwas länger dauern.
+Im Modus **Dauerbelegung** beginnen die Nachmessungen, sobald der Pegel die Schwelle erreicht. Im Modus **Lernend** beginnen sie bei einem ungewöhnlichen Pegelanstieg gegenüber der gelernten Referenz. Der Empfänger prüft bis zu drei auffällige Frequenzen jeweils bis zu zwölfmal zusätzlich, verteilt über den nächsten Durchlauf. Länger auffällige Frequenzen haben Vorrang, bei gleichem Beginn die stärkeren. Der Empfänger misst weiterhin das ganze eingestellte Band. Ein Durchlauf kann dadurch etwas länger dauern.
 
-Für jede nachgemessene Frequenz gilt der höhere Wert aus der regulären Messung und der zweitstärksten Nachmessung. So können zwei Treffer einen verpassten Impuls ausgleichen. Ein einzelner zusätzlicher Ausschlag reicht dafür nicht. Alle Werte eines Durchlaufs zählen zusammen als **eine** Messung für die Warn- und Alarmfrist. Die Frist beginnt mit dem ersten erkannten Treffer. Wie lange jemand die Sendetaste gedrückt hat, kann der Stick daraus nicht bestimmen.
+Für jede nachgemessene Frequenz gilt der höhere Wert aus der regulären Messung und der zweitstärksten Nachmessung. So können zwei Treffer einen verpassten Impuls ausgleichen. Ein einzelner zusätzlicher Ausschlag reicht dafür nicht. Alle Werte eines Durchlaufs zählen zusammen als **eine** Messung für die Warn- und Alarmfrist. Die Frist beginnt mit dem ersten erkannten Treffer. Wie lange jemand die Sendetaste gedrückt hat, kann der Empfänger daraus nicht bestimmen.
 
-Die Nachmessungen laufen automatisch. Bei einem Stick am Client müssen Zentrale und Client die Funktion unterstützen. Ältere Clients messen das Band im bisherigen Rhythmus weiter. Ein fehlender Träger allein löst keine Nachmessungen aus.
+Die Nachmessungen laufen automatisch. Bei einem Empfänger am Client müssen Zentrale und Client die Funktion unterstützen. Ältere Clients messen das Band im bisherigen Rhythmus weiter. Ein fehlender Träger allein löst keine Nachmessungen aus.
 
 ## Was die Zentrale meldet
 
@@ -37,33 +49,33 @@ Die Nachmessungen laufen automatisch. Bei einem Stick am Client müssen Zentrale
 
 **Lernend** bildet während der ersten 30 vollständigen Durchläufe eine feste Referenz pro Frequenz. Die Lernzeit muss typischen Betrieb abbilden. Die Zentrale verwirft bei der Bestimmung der Grenzen die jeweils drei niedrigsten und höchsten Werte. Sie erkennt einen Anstieg über die obere Grenze um mindestens die eingestellte Abweichung, anfangs 12 dB. Ein Träger gilt als erwartet, wenn er in mindestens 27 der 30 Durchläufe die Pegelschwelle erreicht hat. Er gilt als fehlend, wenn sein Pegel unter die Schwelle und um mindestens die Abweichung unter die untere Referenzgrenze fällt.
 
-Das lokale KI-Modell gruppiert typische Pegelmuster mit Online-k-Means. Bei TETRA vergleicht es Uplink und Downlink getrennt. Es ergänzt die Begründung etwa um Hinweise auf breit verteilte Pegelanstiege. Die Freigabe einer Meldung hängt vom Messwert und seiner Dauer ab. Bei **Dauerbelegung** lernt das Modell nur aus Durchläufen unter der Schwelle. Nach einem Wechsel von Stick, Antenne oder Standort über **Referenz neu lernen** ein neues Profil aufbauen. Das löscht auch den laufenden Meldestatus des Bands. Ein Neustart erhält die gelernte Referenz und unterbricht die Zeitmessung.
+Das lokale KI-Modell gruppiert typische Pegelmuster mit Online-k-Means. Bei TETRA vergleicht es Uplink und Downlink getrennt. Es ergänzt die Begründung etwa um Hinweise auf breit verteilte Pegelanstiege. Die Freigabe einer Meldung hängt vom Messwert und seiner Dauer ab. Bei **Dauerbelegung** lernt das Modell nur aus Durchläufen unter der Schwelle. Nach einem Wechsel von Empfänger, Antenne oder Standort über **Referenz neu lernen** ein neues Profil aufbauen. Das löscht auch den laufenden Meldestatus des Bands. Ein Neustart erhält die gelernte Referenz und unterbricht die Zeitmessung.
 
 | Befund | Vorgabe bei freigeschaltetem Versand |
 | --- | --- |
-| Dieselbe Auffälligkeit bei mindestens drei Durchläufen über 60 Sekunden | Einmal Messenger |
+| Dieselbe Auffälligkeit in mindestens drei aufeinanderfolgenden Durchläufen über mindestens 60 Sekunden | Einmal Messenger |
 | Auffälligkeit seit insgesamt 300 Sekunden und Warnung bereits erfasst | Einmal Alarm beim nächsten passenden Durchlauf |
 | Mindestens drei unauffällige Messungen über mindestens fünf Sekunden | Entwarnung im lokalen Archiv |
-| Über 45 Sekunden ohne vollständige Messung, etwa nach Abziehen des Sticks | Eigene Messenger-Meldung zum Messausfall |
+| Über 45 Sekunden ohne vollständige Messung, etwa nach Abziehen des Empfängers | Eigene Messenger-Meldung zum Messausfall |
 | Erster vollständiger Durchlauf nach Messausfall | Lokale Rückmeldung zur Messung |
 
-Beide Fristen laufen ab der ersten Auffälligkeit. Die Warnzeit ist von 5 bis 86.400 Sekunden wählbar. Der Alarm muss später und spätestens nach sieben Tagen erfolgen. Messfehler und längere Lücken unterbrechen die Zeitmessung. Pro Band verwaltet die Zentrale jeweils einen laufenden Vorfall. Unter [Alarmregeln](Alarmregeln.md) lassen sich die fünf Versandwege ändern. In [GroupAlarm](GroupAlarm.md) müssen Messenger und Alarm einzeln eingerichtet und aktiviert sein. Ausgeschaltete Kanäle bleiben in der Vorschau.
+Beide Fristen laufen ab der ersten Auffälligkeit. Die Warnzeit ist von 5 bis 86.400 Sekunden wählbar. Der Alarm muss später und spätestens nach sieben Tagen erfolgen. Messfehler und längere Lücken unterbrechen die Zeitmessung. Pro Band verwaltet die Zentrale jeweils einen laufenden Vorfall. Unter [Alarmregeln](Alarmregeln.md) lässt sich für jede der fünf Funkregeln der Versandweg festlegen. In [GroupAlarm](GroupAlarm.md) müssen Messenger und Alarm einzeln eingerichtet und aktiviert sein. Ausgeschaltete Kanäle bleiben in der Vorschau.
 
 ## Befunde vor Ort prüfen
 
 Ein fehlendes Referenzsignal bei weiterlaufenden Messungen ist ein Anlass, die Gegenstelle, Antenne und Empfangslage zu prüfen. Fällt die Messung selbst aus, ist die Funklage unbekannt. Ein starker oder breit erhöhter Pegel kann auch durch regulären Betrieb entstehen. Aus der Empfangsleistung allein lassen sich weder absichtliches Jamming noch der Ausfall einer bestimmten Gegenstelle nachweisen. Beim Vergleich zweier Standorte helfen unabhängig erfasste Messwerte und der Betriebsstatus der Gegenstelle.
 
-Die Erfassung ist passiv. Der Stick sendet nichts und liest weder Sprache noch Nachrichten. Der auswählbare Bereich garantiert keine Empfangsempfindlichkeit des konkreten Geräts. Für 380 und 390 MHz insbesondere Antenne und Eingangsfilter prüfen. Ein ausschließlich für 868 MHz ausgelegter Aufbau kann einen vorhandenen Träger übersehen.
+Die Erfassung ist passiv. Der Empfänger sendet nichts und liest weder Sprache noch Nachrichten. Der auswählbare Bereich garantiert keine Empfangsempfindlichkeit des konkreten Geräts. Für 380 und 390 MHz insbesondere Antenne und Eingangsfilter prüfen. Ein ausschließlich für 868 MHz ausgelegter Aufbau kann einen vorhandenen Träger übersehen.
 
 ## USB am Messort einrichten
 
-Unterstützt wird die CH341/SX1262-Platine aus Meshstick Control mit der USB-Kennung `1a86:5512`. Diese Kennung allein identifiziert nur die USB-Brücke. Nur dafür vorgesehene Geräte zuordnen. Der Stick steht während des Messens exklusiv für ArgusWacht bereit. Andere Programme wie `meshtasticd` und Meshstick Control müssen ihn zuvor freigeben. ArgusWacht beendet keine fremden Prozesse und löst keine Kernel-Treiber.
+Der aktuelle Treiber unterstützt die CH341/SX1262-Platine mit der USB-Kennung `1a86:5512`. Diese Kennung allein identifiziert nur die USB-Brücke. Nur dafür vorgesehene Geräte zuordnen. Der Empfänger steht während des Messens exklusiv für ArgusWacht bereit. Andere Programme wie `meshtasticd` und Meshstick Control müssen ihn zuvor freigeben. ArgusWacht beendet keine fremden Prozesse und löst keine Kernel-Treiber.
 
 ```sh
 go run . meshstick-check
 ```
 
-Beim installierten Programm `./monitor meshstick-check` verwenden. Der Befehl listet die Anschlüsse auf. Den Funkchip prüft erst der aktive Messauftrag. Die Kennung wie `usb-1-2.4` beschreibt Bus und Anschlussfolge. Nach Umstecken, Hubwechsel oder einer geänderten Busnummer die Zuordnung erneut prüfen. Ein anderer Stick am selben Anschluss kann dieselbe Kennung haben.
+Beim installierten Programm `./monitor meshstick-check` verwenden. Der Befehl listet die Anschlüsse auf. Den Funkchip prüft erst der aktive Messauftrag. Die Kennung wie `usb-1-2.4` beschreibt Bus und Anschlussfolge. Nach Umstecken, Hubwechsel oder einer geänderten Busnummer die Zuordnung erneut prüfen. Ein anderer Empfänger am selben Anschluss kann dieselbe Kennung haben.
 
 **Zentrale.** Der reguläre Server sucht selbst nach passenden USB-Anschlüssen. Ein Messauftrag startet erst für ein eingeschaltetes Band mit zugewiesenem Port.
 
@@ -91,13 +103,13 @@ DeviceAllow=char-usb_device rw
 Environment=ARGUSWACHT_MESHSTICK=1
 ```
 
-Stick neu einstecken und den Dienst mit `sudo systemctl restart "$dienst"` neu starten. Die angezeigte Portliste und einen vollständigen Durchlauf in der Webverwaltung prüfen.
+Empfänger neu einstecken und den Dienst mit `sudo systemctl restart "$dienst"` neu starten. Die angezeigte Portliste und einen vollständigen Durchlauf in der Webverwaltung prüfen.
 
 ### Weitere Plattformen
 
 - **macOS** als Zentrale benötigt libusb, etwa über `brew install libusb`.
 - **Windows x64** benötigt `libusb-1.0.dll` in System32 und einen mit libusb kompatiblen Treiber für die Schnittstelle. Der direkte WCH-Treiber von Meshstick Control ist hier nicht integriert.
-- **Docker auf Linux** benötigt die Freigabe der tatsächlich genutzten Gerätedateien und die numerische GID der Gruppe `meshstick-usb`. Mit `lsusb -d 1a86:5512` und `getent group meshstick-usb` die Werte für den Host ermitteln. Die folgende Ergänzung für [Compose](../docker.md) zeigt ein Beispiel für Bus 001, Gerät 004 und GID 985. Weitere Sticks einzeln hinzufügen. Nach erneutem Einstecken die Gerätenummer prüfen und den Container bei geänderter Zuordnung neu erstellen.
+- **Docker auf Linux** benötigt die Freigabe der tatsächlich genutzten Gerätedateien und die numerische GID der Gruppe `meshstick-usb`. Mit `lsusb -d 1a86:5512` und `getent group meshstick-usb` die Werte für den Host ermitteln. Die folgende Ergänzung für [Compose](../docker.md) zeigt ein Beispiel für Bus 001, Gerät 004 und GID 985. Weitere Empfänger einzeln hinzufügen. Nach erneutem Einstecken die Gerätenummer prüfen und den Container bei geänderter Zuordnung neu erstellen.
 
 ```yaml
 services:
