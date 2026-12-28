@@ -13,6 +13,8 @@ In der Demo meldet sich `wartung` erfolgreich per SSH von außerhalb des erlaubt
 
 Die Demo benötigt kein Passwort. Sie baut keine SSH-Verbindungen auf und versendet weder Alarme noch Messenger-Nachrichten. Nur Beispiel-URLs eintragen. Änderungen bleiben im Arbeitsspeicher der Demo. Ohne `-web` endet sie nach der Konsolenausgabe. Für echte Verbindungstests die Zentrale mit `serve` starten. Bei Verwendung desselben Webports vorher die Demo mit Strg+C beenden.
 
+Im [Funkspektrum](http://127.0.0.1:8787/#spectrum) verschwindet ein erwarteter TETRA-Träger an der Zentrale. Ein zweiter simulierter Stick am Client beobachtet eine Dauerbelegung auf EU 868. Die Demo zeigt Warnung, Eskalation und Erholung mit verkürzten Fristen von 10 und 30 Sekunden. Sie greift auf keine USB-Geräte zu. Die beiden Bandpläne sind schreibgeschützt.
+
 ## Nach der Demo
 
 Für eigene Server die Demo beenden und eine [Zentrale einrichten](Home.md#zentrale-starten). Erst im regulären Betrieb stehen das dauerhafte Vorfallsarchiv, echte Verbindungsprüfungen und die [Kopplung von Mobilgeräten](../../mobile/README.md) zur Verfügung.

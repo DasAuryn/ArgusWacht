@@ -219,11 +219,17 @@ func readSetup(r *http.Request) (installation, []byte, error) {
 	form := r.MultipartForm
 	defer form.RemoveAll()
 	for field, values := range form.Value {
-		if !slices.Contains([]string{"role", "server", "web", "sources"}, field) || len(values) != 1 || len(values[0]) > 512 {
+		if !slices.Contains([]string{"role", "server", "web", "sources", "meshstick"}, field) || len(values) != 1 || len(values[0]) > 512 {
 			return c, nil, invalid
 		}
 	}
 	c.Role, c.Server, c.Sources = r.PostForm.Get("role"), r.PostForm.Get("server"), r.PostForm.Get("sources")
+	if value := r.PostForm.Get("meshstick"); value != "" {
+		if c.Role != "client" || value != "1" {
+			return c, nil, invalid
+		}
+		c.Meshstick = true
+	}
 	if value := r.PostForm.Get("web"); value != "" {
 		port, err := strconv.Atoi(value)
 		if err != nil || port < 1 || port > 65535 {

@@ -162,11 +162,16 @@ func TestFirstRunClient(t *testing.T) {
 		t.Fatal("unknown source")
 	}
 	values["sources"] = "native,docker"
+	values["meshstick"] = "yes"
+	if got := setupRequest(t, w, handler, pass, values, zip, nil); got.Code != 400 {
+		t.Fatal("invalid receiver opt-in")
+	}
+	values["meshstick"] = "1"
 	if got := setupRequest(t, w, handler, pass, values, zip, nil); got.Code != 200 {
 		t.Fatal(got.Body.String())
 	}
 	c, err := loadInstallation(w.dir, "linux")
-	if err != nil || c.Role != "client" || c.Server != "zentrale.wache.example:9443" || c.Sources != "native,docker" || c.Web != 0 {
+	if err != nil || c.Role != "client" || c.Server != "zentrale.wache.example:9443" || c.Sources != "native,docker" || !c.Meshstick || !installedGroup(w.dir, c).meshstick || c.Web != 0 {
 		t.Fatal(c, err)
 	}
 	if _, err := identity.Client(filepath.Join(w.dir, "private", "identity")); err != nil {

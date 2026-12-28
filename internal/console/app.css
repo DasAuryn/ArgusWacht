@@ -1858,7 +1858,12 @@ label.profileRow:has(:checked) {
   display: block;
   margin-top: 16px;
 }
-@media (max-width: 1299px) {
+@media (min-width: 1401px) {
+  .top {
+    width: min(1360px, 96%);
+  }
+}
+@media (max-width: 1400px) {
   nav svg {
     display: none;
   }
@@ -2293,7 +2298,7 @@ details[open] > .incidentLine svg {
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 830px) {
+@media (max-width: 970px) {
   nav {
     display: flex;
     flex-wrap: wrap;
@@ -2467,5 +2472,184 @@ details[open] > .incidentLine svg {
   }
   .providerRules fieldset {
     padding: 12px;
+  }
+}
+
+#spectrum, #spectrumBands {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+#spectrum .heading {
+  flex-wrap: wrap;
+}
+#spectrumCount {
+  margin-right: auto;
+}
+.spectrumIntro {
+  padding: 16px 22px;
+}
+.spectrumIntro .minor {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.spectrumIntro summary {
+  margin-top: 8px;
+  cursor: pointer;
+  color: var(--blue);
+  font-weight: 600;
+}
+.spectrumIntro p {
+  margin-top: 8px;
+  max-width: 85ch;
+}
+.bandBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 28%);
+  align-items: center;
+  gap: 24px;
+  padding: 20px 22px;
+}
+.bandPlot {
+  min-width: 0;
+}
+.bandPlot canvas {
+  display: block;
+  width: 100%;
+  height: 282px;
+  border-radius: 9px;
+  background: #10233c;
+}
+.bandLegend, .bandScale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bandLegend {
+  flex-wrap: wrap;
+  margin-top: 7px;
+  font-size: 12px;
+}
+.bandThreshold {
+  margin-right: auto;
+}
+.bandThreshold::before {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  width: 16px;
+  margin-right: 5px;
+  border-top: 2px dashed #d48622;
+}
+.bandScale i {
+  width: 72px;
+  height: 8px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #162e55, #177aaf, #27d0be, #f8d570, #f46943);
+}
+.bandDetails {
+  display: grid;
+  gap: 10px;
+}
+.bandDetails strong {
+  font-size: 16px;
+}
+.bandDetails dl {
+  grid-template-columns: 1fr 1fr;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+.bandDetails dt {
+  font-size: 12px;
+}
+.bandDetails dd {
+  font-size: 16px;
+  font-weight: 600;
+}
+.bandReason:empty, .bandTime:empty, .bandPlot[hidden] + .bandDetails dl {
+  display: none;
+}
+.bandPlot[hidden] + .bandDetails {
+  grid-column: 1 / -1;
+}
+.bandActions {
+  padding: 13px 22px;
+  border-top: 1px solid var(--line);
+  background: #f9fbfd;
+}
+.bandActions .danger {
+  margin-left: auto;
+}
+#spectrumEditor {
+  width: min(94%, 690px);
+  max-height: 92dvh;
+}
+#bandForm .inner, .bandFields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+}
+.bandFields {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+#bandForm label {
+  min-width: 0;
+  font-size: 13px;
+}
+#bandForm select {
+  max-width: 100%;
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  height: 41px;
+  font-size: 14px;
+}
+#bandForm .minor {
+  overflow-wrap: anywhere;
+  margin-top: -6px;
+}
+#bandForm .sendSwitch, #bandForm .actions {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+#bandError, #bandRangeHelp.invalid {
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 920px) {
+  .bandBody {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+  }
+  .bandDetails dl {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 730px) {
+  .bandBody, .bandActions, .spectrumIntro {
+    padding: 14px;
+  }
+  .bandDetails dl {
+    grid-template-columns: 1fr 1fr;
+  }
+  .bandThreshold {
+    width: 100%;
+  }
+  #spectrum .heading .actions {
+    gap: 8px;
+  }
+  #spectrum .heading .primary {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 520px) {
+  #bandForm .bandFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bandActions .danger {
+    margin-left: 0;
   }
 }

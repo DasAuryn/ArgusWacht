@@ -84,6 +84,11 @@ func (c installation) serviceFiles(root, platform string) error {
 			journal = "yes"
 			unit = strings.Replace(unit, "User=svc_monitor", "User=svc_monitor\nSupplementaryGroups=systemd-journal", 1)
 		}
+		if c.Meshstick {
+			// Keep the private /dev tree and grant only USB device nodes.
+			// The host's udev permissions still restrict access to the stick.
+			unit = strings.Replace(unit, "PrivateDevices=yes", "PrivateDevices=yes\nBindPaths=-/dev/bus/usb\nDeviceAllow=char-usb_device rw", 1)
+		}
 		if err := write("smart-psa.service", []byte(unit)); err != nil {
 			return err
 		}

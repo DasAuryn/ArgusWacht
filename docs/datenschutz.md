@@ -50,6 +50,12 @@ Die aktuelle Liste der laufenden Dienste bleibt im Arbeitsspeicher. Bei zusätzl
 
 Für die Ausfallerkennung hält die lokale Datenbank je aktivem Ziel die Kennung der Überwachung, den zuletzt bestätigten Betriebszustand und bei Ausfällen die Zeitpunkte und Meldestufe vor. Einzelne Kontaktmeldungen werden dafür nicht archiviert. Nach der Rückkehr entfällt der Ausfallstatus, nach dem Abschalten auch der gespeicherte Betriebszustand. Bereits erfasste Vorfälle und Versandbelege unterliegen ihren eigenen Aufbewahrungsfristen.
 
+### Funkspektrum
+
+Bei lokaler Freigabe übermittelt der Client über die Verbindung mit beidseitiger Zertifikatsprüfung die USB-Anschlusskennungen passender Geräte sowie für zugewiesene Bänder die Empfangspegel, Durchlaufdauer und Fehlerzustände. Die Messung erfasst keine Sprach- oder Nachrichteninhalte. Der Wasserfall bleibt im Browser. Die Zentrale hält die letzte Pegelreihe im Arbeitsspeicher. In `state/spectrum.json` speichert sie Bandpläne, Messstellen, Anschlusskennungen, zusammengefasste Lernwerte und den Meldestatus. Beim Löschen eines Bands entfällt sein gespeichertes Profil.
+
+Archiv, Protokoll und freigeschaltete Empfänger können Messort, Bandnamen, USB-Port und bei Auffälligkeiten Frequenz, Pegel, Dauer und Begründung enthalten. Neutrale Bandnamen wählen. Das Löschen eines Plans berührt frühere Vorfälle und bereits zugestellte Nachrichten nicht. Details zur [Einrichtung der Funkmessung](wiki/Funkspektrum.md).
+
 ### Öffentliche Statusseiten
 
 Die [Anbieterabfragen](wiki/Anbieterstatus.md) sind einzeln ausgeschaltet. Pro aktivierter Quelle fragt die Zentrale alle fünf Minuten die fest hinterlegten öffentlichen HTTPS-Endpunkte ab. Für DIVERA und collact erfolgt der Abruf bei Instatus. Bei Störungen und Wartung kann eine Abfrage der Komponentennamen hinzukommen. Für AlarmPunkt werden Monitorliste und Messwerte getrennt abgerufen. DNS-Anfragen und Verbindungsdaten wie die öffentliche Quell-IP und der Zeitpunkt können für die beteiligten Betreiber sichtbar sein. Die Anfrage enthält keine internen Dienstnamen, Konten, Einsatzdaten, Anmeldeinformationen oder Protokollzeilen. Beim manuellen Öffnen des Links verbindet sich der Browser direkt mit der Statusseite.

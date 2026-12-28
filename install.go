@@ -33,10 +33,11 @@ import (
 
 // The client has no admin credentials, delivery settings or local policy.
 type installation struct {
-	Role    string `json:"role"`
-	Server  string `json:"server"`
-	Web     int    `json:"web,omitempty"`
-	Sources string `json:"sources,omitempty"`
+	Role      string `json:"role"`
+	Server    string `json:"server"`
+	Web       int    `json:"web,omitempty"`
+	Sources   string `json:"sources,omitempty"`
+	Meshstick bool   `json:"meshstick,omitempty"`
 }
 
 func serverEndpoint(value string) (string, error) {
@@ -123,6 +124,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	f.StringVar(&c.Role, "role", "", "Rolle server oder client vorgeben")
 	f.StringVar(&c.Server, "server", "", "Adresse der Zentrale für Clients, DNS-Name oder IP, Standardport 9443")
 	f.IntVar(&c.Web, "web", 0, "Nur Server, lokaler Verwaltungsport (Standard 8787)")
+	f.BoolVar(&c.Meshstick, "meshstick", false, "USB-Zugriff für Linux-Dienst vorbereiten und beim Client passive Funkmessungen erlauben")
 	f.StringVar(&c.Sources, "sources", "", "Nur Client, lokale Quellen (auto ohne Webprotokolle, z. B. native,nginx,apache für eine eigene Auswahl)")
 	f.StringVar(&account, "account", "none", "Dienst registrieren mit new oder existing, ohne Dienst mit none")
 	f.StringVar(&bundle, "zip", "", "Nur Client, Zertifikat-ZIP der Zentrale")

@@ -18,6 +18,7 @@ import (
 	"feuerwache.local/monitor/internal/identity"
 	"feuerwache.local/monitor/internal/link"
 	"feuerwache.local/monitor/internal/source"
+	"feuerwache.local/monitor/internal/spectrum"
 )
 
 func localSources(platform, list string) ([]string, error) {
@@ -44,6 +45,7 @@ type collectorGroup struct {
 	dir, server, list, state string
 	cursor                   string
 	onPoll                   func()
+	meshstick                bool
 }
 
 func (r localReader) stop() {
@@ -74,6 +76,9 @@ func (g collectorGroup) run(ctx context.Context, log *slog.Logger, ready func())
 		if err := os.MkdirAll(g.state, 0700); err != nil {
 			return errors.New("Das Zustandsverzeichnis für den gemeinsamen Sammler ist nicht verfügbar")
 		}
+	}
+	if g.meshstick || os.Getenv("ARGUSWACHT_MESHSTICK") == "1" {
+		defer startReceiver(ctx, log, control.Spectrum)()
 	}
 	ready()
 	readers := make(map[string]localReader)
@@ -140,4 +145,14 @@ func (g collectorGroup) run(ctx context.Context, log *slog.Logger, ready func())
 		}
 	}
 	return ctx.Err()
+}
+
+func startReceiver(parent context.Context, log *slog.Logger, exchange spectrum.ExchangeFunc) func() {
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		spectrum.RunReceiver(ctx, exchange, log)
+	}()
+	return func() { cancel(); <-done }
 }

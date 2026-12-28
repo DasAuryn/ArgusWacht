@@ -52,6 +52,26 @@ type RuleSetting struct {
 type Rules map[string]RuleSetting
 
 var ruleCatalog = map[string]Rule{
+	"spectrum_warning": {
+		Group: "Funkspektrum", Title: "Anhaltende Abweichung im Funkband", DefaultRoute: "messenger",
+		Description: "Eine Frequenz bleibt belegt oder ein Pegel weicht anhaltend vom gelernten Profil ab. Die Warnzeit wird pro Band festgelegt.",
+	},
+	"spectrum_escalation": {
+		Group: "Funkspektrum", Title: "Anhaltende Funkauffälligkeit", DefaultRoute: "alarm",
+		Description: "Nach dem Hinweis bestätigt eine weitere Messung die Abweichung bis zur Alarmzeit des Bands. Die Ursache bleibt offen.",
+	},
+	"spectrum_recovered": {
+		Group: "Funkspektrum", Title: "Funkpegel wieder unauffällig", DefaultRoute: "local",
+		Description: "Mehrere frische Messungen bestätigen die Erholung nach einer Warnung oder einem Alarm.",
+	},
+	"spectrum_missing": {
+		Group: "Funkspektrum", Title: "Funkmessung ausgefallen", DefaultRoute: "messenger",
+		Description: "Seit über 45 Sekunden liegt kein vollständiger Durchlauf vor. Die Funklage ist unbekannt.",
+	},
+	"spectrum_restored": {
+		Group: "Funkspektrum", Title: "Funkmessung wieder verfügbar", DefaultRoute: "local",
+		Description: "Der Empfänger liefert wieder Messwerte. Die Prüfung des Funkpegels läuft separat.",
+	},
 	"provider_unavailable": {
 		Group: "Anbieterstatus", Title: "Anbieter meldet eine Störung", DefaultRoute: "messenger",
 		Description: "Einmal bei der ersten Einschränkung oder dem ersten Ausfall auf einer aktivierten Statusseite. Die Meldung kann auch andere Regionen betreffen.",

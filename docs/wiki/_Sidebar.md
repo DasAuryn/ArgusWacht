@@ -16,6 +16,7 @@
 **Überwachung**
 
 - [Anbieterstatus](Anbieterstatus.md)
+- [Funkspektrum](Funkspektrum.md)
 - [SSH und sudo](SSH.md)
 - [Lokale Sammler](Sammler.md)
 - [Dienste und Lesepfade](Dienste.md)

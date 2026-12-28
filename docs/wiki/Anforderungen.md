@@ -5,7 +5,7 @@
 
 Die Zentrale kann Ereignisse vollständig auf der CPU verarbeiten und trainiert ihr Modell dort. Sie braucht weder GPU noch Python, Ollama, externe Modellgewichte oder eine Cloud-API. Mit fertiger Binärdatei entfällt die Go-Installation. Für den Build aus dem Quellcode gilt **Go 1.26.0 oder neuer**. Beim ersten Build werden die Go-Module aus `go.mod` benötigt.
 
-Die regulären Linux-Programme für Zentrale und Client benötigen glibc einschließlich des dynamischen Laders. Wer ein statisches Linux-Programm für ein System ohne glibc benötigt, kann mit `CGO_ENABLED=0 go build -tags cpuonly -o monitor .` bauen. Bei diesem Build entfällt der GPU-Schalter.
+Die regulären Linux-Programme für Zentrale und Client benötigen glibc einschließlich des dynamischen Laders. Wer ein statisches Linux-Programm für ein System ohne glibc benötigt, kann mit `CGO_ENABLED=0 go build -tags cpuonly -o monitor .` bauen. Bei diesem Build entfallen der GPU-Schalter und der USB-Zugriff für das [Funkspektrum](Funkspektrum.md).
 
 Für **Lernen → GPU verwenden** benötigt ihr auf dem Server eine geeignete GPU, eine OpenCL-Laufzeit mit Compiler für OpenCL C 1.2 und Gerätezugriff für das Dienstkonto. Windows x64, Linux AMD64 und ARM64 sowie macOS Intel und Apple Silicon enthalten die Anbindung. Die tatsächliche Eignung prüft die [Zentrale](Ereignis-Transformer.md#gpu-der-zentrale) vor der Nutzung. Der Speicher des Treibers kommt zu den CPU-Richtwerten hinzu.
 

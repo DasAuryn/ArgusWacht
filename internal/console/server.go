@@ -32,6 +32,7 @@ import (
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/provider"
 	"feuerwache.local/monitor/internal/remote"
+	"feuerwache.local/monitor/internal/spectrum"
 	"feuerwache.local/monitor/internal/updates"
 )
 
@@ -162,6 +163,7 @@ type Learning struct {
 	AIError   bool
 	GPU       *gpu.Engine
 	Providers *provider.Monitor
+	Spectrum  *spectrum.Monitor
 	Mobile    *lanalarm.Hub
 	Pairing   *pairing.Hub
 	Updates   *updates.Hub
@@ -397,6 +399,10 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			}
 		} else if !cfg.View().Demo {
 			reject(w, 503, "Zugriff ohne Passwort gesperrt")
+			return
+		}
+		if r.URL.Path == "/api/spectrum" {
+			spectrumSettings(w, r, learning.Spectrum, cfg.View().Demo)
 			return
 		}
 		if r.URL.Path == "/api/providers" {

@@ -215,6 +215,24 @@ func TestInstallationServiceSources(t *testing.T) {
 	}
 }
 
+func TestMeshstickServiceOptIn(t *testing.T) {
+	for _, role := range []string{"client", "server"} {
+		for _, on := range []bool{false, true} {
+			dir := t.TempDir()
+			c := installation{Role: role, Meshstick: on}
+			if err := c.serviceFiles(dir, "linux"); err != nil {
+				t.Fatal(err)
+			}
+			unit, err := os.ReadFile(filepath.Join(dir, "smart-psa.service"))
+			if err != nil || !bytes.Contains(unit, []byte("PrivateDevices=yes\n")) ||
+				bytes.Contains(unit, []byte("BindPaths=-/dev/bus/usb\n")) != on ||
+				bytes.Contains(unit, []byte("DeviceAllow=char-usb_device rw\n")) != on {
+				t.Fatalf("unexpected USB access for %s (requested %t): %s %v", role, on, unit, err)
+			}
+		}
+	}
+}
+
 func TestWebReaderSelectionAndPermissions(t *testing.T) {
 	for _, platform := range []string{"linux", "windows"} {
 		if _, err := localSources(platform, "native,nginx,apache"); err != nil {

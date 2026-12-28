@@ -36,6 +36,7 @@ import (
 	"feuerwache.local/monitor/internal/lanalarm"
 	"feuerwache.local/monitor/internal/link"
 	"feuerwache.local/monitor/internal/localai"
+	"feuerwache.local/monitor/internal/meshstick"
 	"feuerwache.local/monitor/internal/monitor"
 	"feuerwache.local/monitor/internal/pairing"
 	"feuerwache.local/monitor/internal/policy"
@@ -43,6 +44,7 @@ import (
 	"feuerwache.local/monitor/internal/remote"
 	"feuerwache.local/monitor/internal/sequence"
 	"feuerwache.local/monitor/internal/source"
+	"feuerwache.local/monitor/internal/spectrum"
 	"feuerwache.local/monitor/internal/transformer"
 	"feuerwache.local/monitor/internal/updates"
 )
@@ -63,6 +65,7 @@ const usage = `Aufruf: monitor <Aktion> [Optionen]
   container  Docker mit ARGUSWACHT_LAN_IP starten
   start      Die eingerichtete Rolle aus dem Programmordner starten
   demo       Beispieldaten lokal prüfen, optional mit -web 8787
+  meshstick-check  USB-Anschlüsse passender Meshsticks anzeigen
   gpu-check  GPU und Rechengenauigkeit lokal prüfen, ohne Einstellungen zu ändern
   ai-check   Lokales KI-Training mit getrennten synthetischen Prüffällen
   train      Eigenen Ereignis-Transformer lokal trainieren und testen
@@ -109,6 +112,21 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return startInstallation(ctx, args[1:], out)
 	case "_gpu-worker":
 		return gpu.Worker(os.Stdin, out)
+	case "meshstick-check":
+		if len(args) != 1 {
+			return errors.New("meshstick-check benötigt keine Parameter")
+		}
+		ports, err := meshstick.Devices()
+		if err != nil {
+			return err
+		}
+		if len(ports) == 0 {
+			fmt.Fprintln(out, "Kein Meshstick mit USB-Kennung 1a86:5512 gefunden.")
+		}
+		for _, p := range ports {
+			fmt.Fprintln(out, p)
+		}
+		return nil
 	case "gpu-check":
 		if len(args) != 1 {
 			return errors.New("gpu-check benötigt keine Parameter")
@@ -299,6 +317,10 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	}
 	defer func() { runErr = errors.Join(runErr, profiles.Flush(cfg.Hosts)) }()
 	learning := console.Learning{Store: profiles, Directory: accounts != nil, GPU: device}
+	learning.Spectrum, err = spectrum.Open(state, isDemo, cfg.SpectrumTargets, log)
+	if err != nil {
+		log.Error("Funküberwachung nicht verfügbar", "error", err)
+	}
 	learning.Providers, err = provider.Open(state, isDemo)
 	if err != nil {
 		log.Error("Anbieterstatus nicht verfügbar", "error", err)
@@ -448,13 +470,16 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 			learning.Mobile = mobile
 		}
 		servers[0].Handler, contact = link.HandlerWithHost(ctx, cfg, m.Process, log, status, outages.Contact, m.SourceStatus)
+		mux := http.NewServeMux()
+		if learning.Spectrum != nil {
+			mux.HandleFunc("POST /v1/{platform}/spectrum", link.SpectrumHandler(cfg, learning.Spectrum))
+		}
 		if collectorAddress != "" && password != "" {
 			learning.Updates = updates.Open(state, cfg)
-			mux := http.NewServeMux()
 			mux.Handle("/v1/updates/", learning.Updates)
-			mux.Handle("/", servers[0].Handler)
-			servers[0].Handler = mux
 		}
+		mux.Handle("/", servers[0].Handler)
+		servers[0].Handler = mux
 	}
 	web.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, password, log, learning, collectorAddress, lanHost)
 	done := make(chan error, len(servers))
@@ -469,6 +494,17 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		}()
 	}
 	if !isDemo {
+		if radio := learning.Spectrum; radio != nil {
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				radio.Run(ctx, m.SpectrumStatus)
+			}()
+			defer func() { cancel(); <-stopped }()
+			defer startReceiver(ctx, log, func(ctx context.Context, report spectrum.Report) (spectrum.Plan, error) {
+				return radio.Exchange(spectrum.Central, 0, report)
+			})()
+		}
 		if providers := learning.Providers; providers != nil {
 			closed := make(chan struct{})
 			go func() {
@@ -654,6 +690,9 @@ func collect(ctx context.Context, log *slog.Logger, dir, cursor, server, kind, f
 	case "json", "keycloak":
 		watch = source.ApplicationStream(kind, os.Stdin)
 		cursor = ""
+	}
+	if os.Getenv("ARGUSWACHT_MESHSTICK") == "1" {
+		defer startReceiver(ctx, log, client.Spectrum)()
 	}
 	return client.Collect(ctx, cursor, watch, log)
 }
