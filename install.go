@@ -407,7 +407,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 		fmt.Fprintln(out, "Serveradresse für Clients ·", c.Server)
 		if !linuxService {
 			fmt.Fprintf(out, "Verwaltung nach dem Start unter http://127.0.0.1:%d/ · Benutzer %s (Owner)\n", c.Web, c.Owner)
-			fmt.Fprintln(out, "Passwortdatei ·", filepath.Join(root, "private", "admin-password.txt"))
+			fmt.Fprintln(out, "Einrichtungscode für die erste Passwortvergabe im Browser ·", filepath.Join(root, "private", "admin-password.txt"))
 		}
 		fmt.Fprintln(out, "Beide GroupAlarm-Versandwege sind zunächst ausgeschaltet.")
 	} else {
@@ -466,7 +466,7 @@ func (c installation) printLinuxServerAccess(root, fingerprint string, out io.Wr
 		fmt.Fprintln(out, "Vor der Anmeldung im LAN den SHA-256-Fingerabdruck des Serverzertifikats vergleichen.")
 		fmt.Fprintln(out, " ", fingerprint)
 	}
-	fmt.Fprintln(out, "Erstpasswort auf der Zentrale anzeigen")
+	fmt.Fprintln(out, "Einrichtungscode auf der Zentrale anzeigen und im Browser einmalig das eigene Passwort festlegen")
 	passwordFile := path.Join(root, "private", "admin-password.txt")
 	fmt.Fprintf(out, "  sudo cat '%s'\n", strings.ReplaceAll(passwordFile, "'", "'\\''"))
 	fmt.Fprintln(out, "Optional per SSH am Arbeitsplatz · Neues Terminal öffnen und benutzer@server durch das SSH-Ziel der Zentrale ersetzen.")
@@ -609,7 +609,7 @@ func (c installation) write(root, exe, platform, webIP string, importClient func
 				return "", err
 			}
 		}
-		if err := initializeOwner(private, c.Owner); err != nil {
+		if err := initializeOwner(private, c.Owner, ""); err != nil {
 			return "", err
 		}
 	}

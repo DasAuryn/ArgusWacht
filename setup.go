@@ -219,7 +219,10 @@ func (w setupWizard) validate(c *installation, bundle []byte) error {
 
 // Keep the upload in memory. Publish only validated credentials and make
 // installation.json the final commit point before starting the selected role.
-func (w setupWizard) save(c installation, bundle []byte) (err error) {
+func (w setupWizard) save(c installation, bundle []byte, chosen string) (err error) {
+	if (c.Role == "server") != (chosen != "") {
+		return errors.New("Nur für die Zentrale ein eigenes Passwort festlegen")
+	}
 	c.Owner = c.initialOwner()
 	if err := w.validate(&c, bundle); err != nil {
 		return err
@@ -278,22 +281,20 @@ func (w setupWizard) save(c installation, bundle []byte) (err error) {
 				err = errors.Join(err, os.RemoveAll(filepath.Join(state, "users")), os.Remove(state))
 			}
 		}()
-		if err := initializeOwner(private, c.Owner); err != nil {
+		if err := initializeOwner(private, c.Owner, chosen); err != nil {
 			return err
 		}
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		return err
 	}
-	if c.Role == "client" {
-		// The ephemeral setup login and TLS key have no role on a collector.
-		os.Remove(filepath.Join(private, "admin-password.txt"))
-		if w.container() {
-			for _, name := range []string{"key.pem", "cert.pem", "ca.pem"} {
-				os.Remove(filepath.Join(private, "server", name))
-			}
-			os.Remove(filepath.Join(private, "server"))
+	// The setup code can no longer be used once the role is committed.
+	os.Remove(filepath.Join(private, "admin-password.txt"))
+	if c.Role == "client" && w.container() {
+		for _, name := range []string{"key.pem", "cert.pem", "ca.pem"} {
+			os.Remove(filepath.Join(private, "server", name))
 		}
+		os.Remove(filepath.Join(private, "server"))
 	}
 	os.Remove(filepath.Join(private, "setup-pending"))
 	return nil

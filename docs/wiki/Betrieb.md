@@ -7,6 +7,7 @@
 | --- | --- |
 | Nach `./install.sh` fehlt `./monitor` im Projektordner | [Die installierte Zentrale öffnen](Installation.md#linux-zentrale-öffnen). Der Linux-Dienst startet bereits automatisch. |
 | Webverwaltung antwortet nicht | [Dienst und lokalen Zugang prüfen](#linux-zentrale-startet-immer-wieder). Ist der Dienst lokal erreichbar, den [Browserzugriff im LAN](Installation.md#browserzugriff-im-lan) prüfen. |
+| Die Anmeldung mit dem Inhalt von `private/admin-password.txt` scheitert | Die Datei enthält ab `v0.1.0-rc.5` den einmaligen [Einrichtungscode](Benutzer.md#erste-anmeldung). Bei abgeschlossener Einrichtung das selbst gewählte Passwort verwenden. |
 | Anmeldung an der Webverwaltung scheitert | Den bei der Einrichtung gewählten Namen und den Kontostatus prüfen. Falls nötig das [Passwort an der Zentrale zurücksetzen](Benutzer.md#passwort-zurücksetzen). |
 | SSH-Hostschlüssel nicht abrufbar | Adresse, Port, DNS-Auflösung und [Zieltyp](SSH.md) prüfen. Den Fingerabdruck über einen unabhängigen Zugang am Ziel vergleichen. |
 | SSH-Anmeldung erfolgreich, Systemprotokoll nicht lesbar | Leserechte des Dienstkontos für das Systemjournal oder das Windows-Sicherheitsprotokoll prüfen. Bei ausgeschalteter Überwachung **SSH-Zugang testen** verwenden. |

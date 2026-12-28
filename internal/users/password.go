@@ -59,6 +59,13 @@ func verify(q querier, username, password string) (User, error) {
 }
 
 func (s *Store) Authenticate(username, password string) (User, error) {
+	state, err := setupState(s.db)
+	if err != nil {
+		return User{}, err
+	}
+	if state == setupPending {
+		return User{}, ErrCredentials
+	}
 	u, err := verify(s.db, username, password)
 	if err != nil {
 		return User{}, err

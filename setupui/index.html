@@ -86,9 +86,18 @@
               <div class="field">
                 <label for="owner">Benutzername des Inhabers (Owner)</label>
                 <input id="owner" type="text" value="admin" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}"
-                  autocapitalize="off" spellcheck="false" aria-describedby="ownerHelp ownerFormat" />
-                <small id="ownerHelp">Der Inhaber hat alle Rechte in der Webverwaltung. Nach der Einrichtung meldest du dich mit diesem Namen und dem bisherigen Passwort an.</small>
+                  autocomplete="username" autocapitalize="off" spellcheck="false" aria-describedby="ownerHelp ownerFormat" />
+                <small id="ownerHelp">Der Inhaber hat alle Rechte in der Webverwaltung.</small>
                 <small id="ownerFormat">1 bis 64 Zeichen aus A–Z, a–z und 0–9. Ab dem zweiten Zeichen sind auch Punkt, Bindestrich und Unterstrich erlaubt.</small>
+              </div>
+              <div class="field">
+                <label for="ownerPassword">Passwort festlegen</label>
+                <input id="ownerPassword" type="password" autocomplete="new-password" required maxlength="1024" aria-describedby="passwordHelp" />
+                <small id="passwordHelp">Mindestens 16 Zeichen und höchstens 1024 Bytes. Wähle ein anderes Passwort als den Einrichtungscode.</small>
+              </div>
+              <div class="field">
+                <label for="ownerConfirmation">Passwort wiederholen</label>
+                <input id="ownerConfirmation" type="password" autocomplete="new-password" required maxlength="1024" />
               </div>
             </fieldset>
 

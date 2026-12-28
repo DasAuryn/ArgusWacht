@@ -32,8 +32,13 @@ type userConsole struct {
 
 func newUserConsole(t *testing.T) *userConsole {
 	t.Helper()
+	return newLoginConsole(t, users.Open, testLoginSecret)
+}
+
+func newLoginConsole(t *testing.T, open func(string, string, string) (*users.Store, error), secret string) *userConsole {
+	t.Helper()
 	site := &userConsole{t: t, dir: filepath.Join(t.TempDir(), "users")}
-	store, err := users.Open(site.dir, "Leitung", testLoginSecret)
+	store, err := open(site.dir, "Leitung", secret)
 	if err != nil {
 		t.Fatal(err)
 	}

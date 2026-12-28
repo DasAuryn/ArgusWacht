@@ -63,6 +63,16 @@ const ownerIndex = `CREATE UNIQUE INDEX users_owner ON users(role) WHERE role='o
 // Open publishes an initialized private directory in one rename. An existing
 // directory is never a bootstrap request, even if its database is missing.
 func Open(dir, owner, initialPassword string) (*Store, error) {
+	return open(dir, owner, initialPassword, false)
+}
+
+// OpenPending only creates a new database. Reopening an existing installation
+// uses Open so a second installer cannot publish a different setup code.
+func OpenPending(dir, owner, code string) (*Store, error) {
+	return open(dir, owner, code, true)
+}
+
+func open(dir, owner, initialPassword string, pending bool) (*Store, error) {
 	if dir == "" {
 		return nil, ErrStorage
 	}
@@ -80,9 +90,11 @@ func Open(dir, owner, initialPassword string) (*Store, error) {
 		if !ValidUsername(owner) || len(initialPassword) < 16 || len(initialPassword) > 1024 {
 			return nil, ErrCredentials
 		}
-		if err := bootstrap(dir, owner, initialPassword); err != nil {
+		if err := bootstrap(dir, owner, initialPassword, pending); err != nil {
 			return nil, ErrStorage
 		}
+	} else if pending {
+		return nil, ErrStorage
 	}
 	info, err = os.Lstat(dir)
 	if err != nil || !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm() != 0700 {
@@ -125,7 +137,7 @@ func connect(path string) (*sql.DB, error) {
 	return db, err
 }
 
-func bootstrap(dir, owner, password string) error {
+func bootstrap(dir, owner, password string, pending bool) error {
 	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".users-*")
 	if err != nil {
 		return err
@@ -148,12 +160,15 @@ func bootstrap(dir, owner, password string) error {
 		if _, err := tx.Exec(table + ";" + ownerIndex + ";PRAGMA user_version=1"); err != nil {
 			return ErrStorage
 		}
+		if pending {
+			return prepareOwner(tx, owner, password)
+		}
 		return insert(tx, owner, Owner, password)
 	})
 	if err := errors.Join(err, s.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, dir); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := os.Rename(tmp, dir); err != nil && (pending || !errors.Is(err, os.ErrExist)) {
 		return err
 	}
 	// A concurrent initializer may have won. Open verifies the winner.
@@ -169,6 +184,9 @@ func (s *Store) valid() bool {
  AND (SELECT sql FROM sqlite_schema WHERE name='users')=?
  AND (SELECT sql FROM sqlite_schema WHERE name='users_owner')=?
  AND (SELECT count(*) FROM users WHERE role='owner')=1`, table, ownerIndex).Scan(&schemaOK) != nil || !schemaOK {
+		return false
+	}
+	if _, err := s.PendingOwner(); err != nil {
 		return false
 	}
 	_, err := s.List()

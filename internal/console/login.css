@@ -4,6 +4,7 @@
 body {
   margin: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-height: 100vh;
   min-height: 100dvh;
@@ -49,6 +50,8 @@ button:hover { background: #104c82; }
 button:disabled { opacity: .7; }
 :focus-visible { outline: 3px solid #438ad0; outline-offset: 2px; }
 #error { color: #b52f29; }
+#setupHelp, #passwordHelp { margin: -10px 0 18px; font-size: 14px; color: #50647b; overflow-wrap: anywhere; }
+#setupHelp strong { color: #17263d; }
 details { margin-top: 20px; font-size: 14px; color: #50647b; }
 summary { color: #125c9f; }
 details p:last-child { margin-bottom: 0; }

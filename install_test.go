@@ -65,6 +65,26 @@ func checkInstalledOwner(t *testing.T, root, name, password string) {
 	}
 }
 
+func checkPendingOwner(t *testing.T, root, name, code string) {
+	t.Helper()
+	store, err := openAccounts(filepath.Join(root, "state"), &installedServer{owner: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if user, err := store.PendingOwner(); err != nil || user != name {
+		t.Fatal("missing initial password setup", err)
+	}
+	if _, err := store.Authenticate(name, code); err != users.ErrCredentials {
+		t.Fatal("code accepted for regular login")
+	}
+	const chosen = "my-new-password-at-install"
+	if _, err := store.ClaimOwner(code, chosen); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	checkInstalledOwner(t, root, name, chosen)
+}
+
 func TestInstallationOwner(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "server")
 	const name = "Leitung.Wache-1_A"
@@ -83,7 +103,7 @@ func TestInstallationOwner(t *testing.T) {
 	if exists(filepath.Join(root, "private", "web-ip.txt")) {
 		t.Fatal("additional listener configured by default")
 	}
-	checkInstalledOwner(t, root, name, password)
+	checkPendingOwner(t, root, name, password)
 }
 
 func TestInstallationOptionalLinuxWebIP(t *testing.T) {
@@ -156,7 +176,7 @@ func TestInstallationWizard(t *testing.T) {
 	if err != nil || len(bytes.TrimSpace(password)) < 16 || bytes.Contains(output.Bytes(), bytes.TrimSpace(password)) {
 		t.Fatal("admin password missing or printed", err)
 	}
-	checkInstalledOwner(t, server, "admin", strings.TrimSpace(string(password)))
+	checkPendingOwner(t, server, "admin", strings.TrimSpace(string(password)))
 	if !strings.Contains(output.String(), "127.0.0.1:8877") || !strings.Contains(output.String(), "Client") {
 		t.Fatal("missing instructions")
 	}
@@ -201,7 +221,7 @@ func TestInstallationWizard(t *testing.T) {
 			if err != nil || client != (installation{Role: "client", Server: cfg.Server, Sources: "native,mqtt"}) {
 				t.Fatal(client, err)
 			}
-			if !strings.Contains(out.String(), "Serveradresse") || strings.Contains(out.String(), "Passwortdatei") {
+			if !strings.Contains(out.String(), "Serveradresse") || strings.Contains(out.String(), "Einrichtungscode") {
 				t.Fatal("missing server prompt or server credentials in client output")
 			}
 			pair, err := identity.Client(filepath.Join(root, "private", "identity"))

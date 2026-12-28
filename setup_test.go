@@ -18,6 +18,8 @@ import (
 	"feuerwache.local/monitor/internal/identity"
 )
 
+const chosenOwnerPassword = "a new password entered in the wizard"
+
 func setupRequest(t *testing.T, w setupWizard, h http.Handler, password string, values map[string]string, zip []byte, change func(*http.Request)) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequest("GET", w.origin()+"/api/setup", nil)
@@ -53,7 +55,7 @@ func setupRequest(t *testing.T, w setupWizard, h http.Handler, password string, 
 	}
 	out := httptest.NewRecorder()
 	h.ServeHTTP(out, r)
-	if out.Header().Get("Cache-Control") != "no-store" || strings.Contains(out.Body.String(), password) {
+	if out.Header().Get("Cache-Control") != "no-store" || strings.Contains(out.Body.String(), password) || strings.Contains(out.Body.String(), chosenOwnerPassword) {
 		t.Fatal("cache or credential exposure")
 	}
 	return out
@@ -80,7 +82,7 @@ func TestFirstRunContainerAndRestart(t *testing.T) {
 	}
 	saved := make(chan struct{})
 	handler := w.handler(password, saved)
-	form := map[string]string{"role": "server", "server": w.ip}
+	form := map[string]string{"role": "server", "password": chosenOwnerPassword, "confirmation": chosenOwnerPassword, "server": w.ip}
 	for _, guard := range []struct {
 		change func(*http.Request)
 		code   int
@@ -96,7 +98,7 @@ func TestFirstRunContainerAndRestart(t *testing.T) {
 			t.Fatalf("guard status %d want %d", got.Code, guard.code)
 		}
 	}
-	if got := setupRequest(t, w, handler, password, map[string]string{"role": "server", "server": "10.12.0.1"}, nil, nil); got.Code != 400 {
+	if got := setupRequest(t, w, handler, password, map[string]string{"role": "server", "password": chosenOwnerPassword, "confirmation": chosenOwnerPassword, "server": "10.12.0.1"}, nil, nil); got.Code != 400 {
 		t.Fatal("accepted wrong Docker address")
 	}
 	wantRole("setup")
@@ -116,7 +118,10 @@ func TestFirstRunContainerAndRestart(t *testing.T) {
 		t.Fatal("no restart signal")
 	}
 	wantRole("server")
-	checkInstalledOwner(t, w.dir, "admin", password)
+	checkInstalledOwner(t, w.dir, "admin", chosenOwnerPassword)
+	if exists(filepath.Join(w.dir, "private", "admin-password.txt")) {
+		t.Fatal("setup code retained")
+	}
 	if _, err := w.prepare(); err == nil {
 		t.Fatal("setup reopened")
 	}
@@ -146,12 +151,19 @@ func TestFirstRunContainerOwner(t *testing.T) {
 		t.Fatal("unexpected initial identity", err)
 	}
 	h := w.handler(password, make(chan struct{}))
-	form := map[string]string{"role": "server", "server": w.ip, "owner": "Leitung-01"}
+	form := map[string]string{"role": "server", "password": chosenOwnerPassword, "confirmation": chosenOwnerPassword, "server": w.ip, "owner": "Leitung-01"}
 	if got := setupRequest(t, w, h, password, form, nil, func(r *http.Request) {
 		r.SetBasicAuth(form["owner"], password)
 	}); got.Code != 401 {
 		t.Fatal("setup did not require the temporary admin login")
 	}
+	for _, pair := range [][2]string{{"", ""}, {"short", "short"}, {password, password}, {chosenOwnerPassword, "mismatch"}} {
+		form["password"], form["confirmation"] = pair[0], pair[1]
+		if got := setupRequest(t, w, h, password, form, nil, nil); got.Code != 400 || exists(state) || exists(filepath.Join(w.dir, "installation.json")) {
+			t.Fatal("unsafe owner password accepted", got.Code)
+		}
+	}
+	form["password"], form["confirmation"] = chosenOwnerPassword, chosenOwnerPassword
 	form["owner"] = "invalid name"
 	if got := setupRequest(t, w, h, password, form, nil, nil); got.Code != 400 {
 		t.Fatal("invalid username accepted")
@@ -184,7 +196,7 @@ func TestFirstRunContainerOwner(t *testing.T) {
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("Docker setup identity changed", err)
 	}
-	checkInstalledOwner(t, w.dir, form["owner"], password)
+	checkInstalledOwner(t, w.dir, form["owner"], chosenOwnerPassword)
 }
 
 func TestFirstRunClient(t *testing.T) {
@@ -230,6 +242,13 @@ func TestFirstRunClient(t *testing.T) {
 		}
 	}
 	delete(values, "owner")
+	for _, field := range []string{"password", "confirmation"} {
+		values[field] = chosenOwnerPassword
+		if got := setupRequest(t, w, handler, pass, values, zip, nil); got.Code != 400 {
+			t.Fatal("client accepted password")
+		}
+		delete(values, field)
+	}
 	if got := setupRequest(t, w, handler, pass, values, zip, nil); got.Code != 200 {
 		t.Fatal(got.Body.String())
 	}
@@ -278,7 +297,7 @@ func TestLegacyContainerAndInterruptedSetup(t *testing.T) {
 	if !strings.Contains(conf.Body.String(), `"role":"client"`) {
 		t.Fatal("missing preset")
 	}
-	if err := w.save(installation{Role: "server", Server: ip}, nil); err == nil {
+	if err := w.save(installation{Role: "server", Server: ip}, nil, chosenOwnerPassword); err == nil {
 		t.Fatal("ignored preset")
 	}
 	if err := w.validate(&installation{Role: "client", Server: ip, Sources: "native"}, []byte("x")); err == nil {

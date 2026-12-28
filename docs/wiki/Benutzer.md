@@ -7,13 +7,27 @@ Jede Zentrale hat einen **Inhaber** (Owner). Er richtet die persönlichen Zugän
 
 ## Erste Anmeldung
 
-| Einrichtung | Zugang zur Webverwaltung |
-| --- | --- |
-| [Webassistent](Installation.md#einrichtung-im-browser) oder [Docker](../docker.md) | Den Assistenten als `admin` öffnen. Bei **Zentrale** einen Namen für den Inhaber wählen. Danach mit diesem Namen und dem Passwort der Einrichtung anmelden. |
-| [Terminal-Installer](Installation.md#zuerst-den-server-einrichten) | `./install.sh -owner leitung` im Projektordner oder `sudo ./monitor install -owner leitung` im entpackten Linux-Paket legt den Inhaber als `leitung` an. Ohne `-owner` heißt er `admin`. |
-| [Manueller Start](Server.md#zentrale-manuell-starten) | Beim ersten `serve` das Erstpasswort für den Inhaber `admin` über `MONITOR_ADMIN_PASSWORD` setzen. |
+Ab `v0.1.0-rc.5` legt ihr das Passwort des Inhabers bei der Einrichtung selbst fest. **Der Einrichtungscode allein gewährt keinen Zugriff auf die Webverwaltung.** Das eigene Passwort muss sich vom Code unterscheiden, mindestens 16 Zeichen lang sein und darf höchstens 1024 Byte umfassen.
 
-Nach der Linux-Dienstinstallation die [Zentrale öffnen und das Erstpasswort anzeigen](Installation.md#linux-zentrale-öffnen). Beim Assistenten und beim Installer liegt das zufällige Erstpasswort unter `private/admin-password.txt` im Datenordner. Bei der Webeinrichtung ist das `arguswacht-data/` neben dem Programm. Wenn ihr einen eigenen Namen wählt, entsteht kein zusätzlicher Zugang als `admin`.
+### Nach der Terminalinstallation
+
+1. Die [Webverwaltung der Zentrale öffnen](Installation.md#linux-zentrale-öffnen). Den einmaligen Einrichtungscode auf der Zentrale aus `private/admin-password.txt` im Installationsordner ablesen. Die Datei enthält den Code im Klartext. Den Code vertraulich behandeln.
+2. Unter **Owner-Passwort festlegen** den bei der [Installation](Installation.md#zuerst-den-server-einrichten) gewählten Inhabernamen prüfen. Standard ist `admin`. Bei `./install.sh -owner leitung` oder `sudo ./monitor install -owner leitung` lautet der Name `leitung`. Ein zusätzlicher Zugang als `admin` entsteht dabei nicht.
+3. Den Code einmal und das eigene Passwort zweimal eingeben. **Passwort speichern und anmelden** wählen. Danach seid ihr direkt angemeldet. Für spätere Anmeldungen gelten der Inhabername und das eigene Passwort.
+
+### Mit Webassistent oder Docker
+
+Vor der Rollenwahl öffnet der Browser einen Anmeldedialog für den Assistenten (HTTP Basic). Dort `admin` als Benutzernamen und den Einrichtungscode als Passwort eingeben. Beim [Webassistenten](Installation.md#einrichtung-im-browser) steht der Code in `arguswacht-data/private/admin-password.txt` neben dem Programm. Bei [Docker](../docker.md#erster-start) den Code im Container abrufen.
+
+Für **Zentrale** den Inhabernamen wählen und im Assistenten das eigene Passwort zweimal eingeben. Danach mit dem gewählten Namen und diesem Passwort an der Zentrale anmelden. Die Zugangsdaten des Assistenten gelten nur für die Einrichtung.
+
+**Docker ohne Assistent.** Bei einem leeren Volume mit `ARGUSWACHT_ROLE=server` erscheint direkt **Owner-Passwort festlegen** für `admin`. Den Einrichtungscode im Container abrufen und wie [nach der Terminalinstallation](#nach-der-terminalinstallation) einmal eingeben. Das eigene Passwort zweimal eintragen und **Passwort speichern und anmelden** wählen.
+
+### Bei manuellem Start
+
+Beim [manuellen Start mit `serve`](Server.md#zentrale-manuell-starten) wie bisher das Passwort für den Inhaber `admin` beim ersten Start über `MONITOR_ADMIN_PASSWORD` setzen.
+
+### Spätere Anmeldungen
 
 Die Anmeldung im Browser eröffnet eine lokale Sitzung für bis zu zwölf Stunden. An gemeinsam genutzten Rechnern anschließend **Abmelden** wählen. Bestehende Skripte können weiterhin HTTP Basic mit einem lokalen Konto verwenden. Im LAN die HTTPS-Adresse der [installierten Linux-Zentrale](Installation.md#browserzugriff-im-lan) oder der [manuell gestarteten Zentrale](Serverliste.md#verwaltung-im-lan-für-die-manuelle-einrichtung) nutzen.
 
@@ -33,13 +47,13 @@ Unter **Benutzer** kann der Inhaber für andere Konten die Rolle ändern, ein ne
 
 Alle Rollen können unter **Mein Konto → Passwort ändern** das bisherige Passwort eingeben und ein neues bestätigen. Der Inhaber findet **Mein Konto** unter **Benutzer**. Neue Passwörter benötigen mindestens 16 Zeichen und dürfen höchstens 1024 Byte umfassen.
 
-Nach einer Änderung oder einem Reset des Inhaberpassworts entfernt die Zentrale die Erstpasswortdatei, sofern das Dienstkonto die nötigen Rechte hat. Bleibt die Datei in einer geschützten Installation liegen, kann die Systemadministration sie nach dem Wechsel löschen. Für die Anmeldung zählt allein das gespeicherte Konto.
+Nach dem Festlegen oder Zurücksetzen des Inhaberpassworts ist der Einrichtungscode ungültig. Die Zentrale entfernt `private/admin-password.txt`, sofern das Dienstkonto die nötigen Rechte hat. Bleibt die Datei liegen, kann die Systemadministration sie nach erfolgreicher Einrichtung löschen.
 
 ## Passwort zurücksetzen
 
 Bei vergessenem Passwort kann der Inhaber unter **Benutzer** beim betroffenen Konto **Passwort zurücksetzen** wählen. Für den Inhaber selbst oder bei verlorenem Webzugang das Terminal auf der Zentrale mit Schreibzugriff auf die Benutzerverwaltung verwenden.
 
-Das neue Passwort zweimal verdeckt eingeben. Ohne `-user` wird das Passwort des Inhabers geändert. Mit `-user dienstplan` ein bestimmtes Konto auswählen. Ein gesperrtes Konto bleibt gesperrt.
+Ohne `-user` gilt der Reset für den Inhaber. Damit lässt sich auch die erste Passwortvergabe abschließen, wenn der Einrichtungscode fehlt und die Benutzerdatenbank schon eingerichtet ist. Das neue Passwort zweimal verdeckt eingeben und anschließend im Browser damit anmelden. Mit `-user dienstplan` ein bestimmtes Konto auswählen. Ein gesperrtes Konto bleibt gesperrt.
 
 **Linux-Systemdienst.** Auf der Zentrale den Befehl ausführen, der zum vorhandenen Dienst und dessen Installationsordner passt. Im Standardfall ist das aus jedem Ordner möglich. Das Programm läuft dabei unter dem Dienstkonto und behält die Dateirechte der Benutzerverwaltung bei.
 
@@ -68,6 +82,8 @@ Unter Windows in der PowerShell `.\monitor.exe reset-password` verwenden.
 
 ## Bestehende Zentrale aktualisieren
 
-Vor dem [Update der Linux-Zentrale](Updates.md#linux-zentrale-aktualisieren) oder einem [Paketwechsel](Rollout.md#update-und-rückkehr-zur-vorherigen-version) den gesamten Datenordner sichern. Beim ersten Start nach dem Wechsel übernimmt die Zentrale den bisherigen Zugang `admin` als Inhaber. Bei manueller Einrichtung das bisherige Passwort dafür einmal über `MONITOR_ADMIN_PASSWORD` bereitstellen. Erst nach diesem Start ist ein lokaler Reset möglich.
+Vor dem [Update der Linux-Zentrale](Updates.md#linux-zentrale-aktualisieren) oder einem [Paketwechsel](Rollout.md#update-und-rückkehr-zur-vorherigen-version) den gesamten Datenordner einschließlich `state/users/` sichern.
 
-Die Konten liegen in `state/users/`. Diesen Ordner zusammen mit den übrigen Daten sichern. Bei weiteren Starts braucht die Zentrale weder die Erstpasswortdatei noch die Umgebungsvariable. Auch beim automatischen Dienststart bleibt das zuletzt gesetzte Passwort gültig.
+**Bereits selbst gesetzte Passwörter bleiben gültig.** Gibt es auf einer älteren Zentrale ausschließlich das Inhaberkonto mit dem unveränderten automatisch erzeugten Erstpasswort, dient dieses ab `v0.1.0-rc.5` als einmaliger Einrichtungscode. Beim nächsten Aufruf der Webverwaltung wie [nach der Terminalinstallation](#nach-der-terminalinstallation) ein eigenes Passwort festlegen. Falls der Code fehlt, den [Inhaberzugang am Gerät zurücksetzen](#passwort-zurücksetzen).
+
+Beim erstmaligen Wechsel von einer Version ohne lokale Benutzerverwaltung übernimmt die Zentrale den bisherigen Zugang `admin` als Inhaber. Bei manueller Einrichtung das bisherige Passwort dafür einmal über `MONITOR_ADMIN_PASSWORD` bereitstellen. Erst nach diesem Start ist ein lokaler Reset möglich. Die angelegten Konten liegen in `state/users/` und bleiben bei weiteren Starts erhalten.

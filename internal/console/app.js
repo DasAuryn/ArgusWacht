@@ -217,6 +217,10 @@ async function apiFetch(path, options = {}) {
       (change && change.operation === 'password' && change.username === state.user.username);
     if (!read && !account) throw Error('Dein Konto hat nur Leserechte.');
   }
+  if (options.method === 'POST') {
+    // WebKit can send Origin: null under no-referrer. Keep the path private.
+    options = { ...options, mode: 'same-origin', redirect: 'error', referrerPolicy: 'origin' };
+  }
   const response = await fetch(path, { cache: 'no-store', ...options });
   if (response.status === 401) {
     restartSession();

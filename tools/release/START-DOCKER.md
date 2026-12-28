@@ -27,16 +27,22 @@ docker compose -f compose.yaml -f compose.client.yaml up -d --no-build --pull ne
 
 ## Verwalten und prüfen
 
-Die Weboberfläche im Beispiel unter `https://192.168.10.20:8788/` öffnen. Den SHA-256-Fingerabdruck im Browser mit dem am Docker-Host ermittelten Wert vergleichen. Erst danach für die Ersteinrichtung mit `admin` und dem angezeigten Passwort anmelden. Die Befehle in einem geschützten Terminal ausführen.
+Die Weboberfläche im Beispiel unter `https://192.168.10.20:8788/` öffnen. Den SHA-256-Fingerabdruck im Browser mit dem am Docker-Host ermittelten Wert vergleichen. Die Befehle in einem geschützten Terminal ausführen. Erst nach erfolgreichem Vergleich im Anmeldedialog des Browsers (HTTP Basic) vor der Rollenwahl `admin` und den angezeigten Einrichtungscode eingeben.
 
 ```sh
 docker compose exec -T server cat private/server/cert.pem | openssl x509 -noout -fingerprint -sha256
 docker compose exec -T server cat private/admin-password.txt
 ```
 
-Für die **Zentrale** den Namen des Inhabers (Owner) wählen und den Assistenten abschließen. Mit diesem Namen und dem Erstpasswort anmelden. Unter **Benutzer** das Passwort ändern und persönliche Konten anlegen. Für einen **Client** werden die Adresse der Zentrale und das individuelle Zertifikat-ZIP benötigt. Kontakt und Protokollzugriff in der Zentrale kontrollieren. Für externe Benachrichtigungen getrennte Testempfänger verwenden. Die Freigaben auf die vorgesehenen Verwaltungsgeräte, Clients und Mobilgeräte begrenzen.
+Für die **Zentrale** den Namen des Inhabers (Owner) wählen. Ab `v0.1.0-rc.5` im Assistenten zweimal ein eigenes Passwort eintragen. Es muss sich vom Code unterscheiden, mindestens 16 Zeichen lang sein und darf höchstens 1024 Byte umfassen. Nach Abschluss mit dem gewählten Namen und dem eigenen Passwort anmelden. Der Code allein gewährt keinen Zugriff auf die Webverwaltung. Unter **Benutzer** persönliche Konten anlegen.
 
-Bei der ersten Aktualisierung auf die lokale Benutzerverwaltung übernimmt die Zentrale den bisherigen Zugang `admin` beim Start als Inhaber. Die Konten liegen im Volume unter `state/users/`. Bei verlorenem Zugang das Passwort des Inhabers im interaktiven Terminal zurücksetzen und das neue Passwort zweimal verdeckt eingeben.
+**Docker ohne Rollenwahl.** Bei einem leeren Volume mit `ARGUSWACHT_ROLE=server` öffnet sich direkt **Owner-Passwort festlegen** für `admin`. Den Einrichtungscode einmal und das eigene Passwort zweimal eingeben. Mit **Passwort speichern und anmelden** öffnet sich die Webverwaltung.
+
+Für einen **Client** werden die Adresse der Zentrale und das individuelle Zertifikat-ZIP benötigt. Kontakt und Protokollzugriff in der Zentrale kontrollieren. Für externe Benachrichtigungen getrennte Testempfänger verwenden. Die Freigaben auf die vorgesehenen Verwaltungsgeräte, Clients und Mobilgeräte begrenzen.
+
+Bei Updates bleiben selbst gewählte Passwörter erhalten. Gibt es nur das Inhaberkonto mit dem unveränderten automatisch erzeugten Erstpasswort, dient dieses als einmaliger Einrichtungscode. Unter **Owner-Passwort festlegen** den Code und zweimal das eigene Passwort eingeben. Danach seid ihr direkt angemeldet.
+
+Die Konten liegen im Volume unter `state/users/`. Bei verlorenem Zugang das Passwort des Inhabers im interaktiven Terminal zurücksetzen und das neue Passwort zweimal verdeckt eingeben. Nach der Rollenwahl und dem ersten Start der Zentrale lässt sich damit auch die erste Passwortvergabe abschließen.
 
 ```sh
 docker compose exec server arguswacht reset-password -dir /var/lib/arguswacht
