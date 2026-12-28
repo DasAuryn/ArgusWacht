@@ -26,16 +26,16 @@ Die Tabelle gilt für SSH und den [gemeinsamen lokalen Sammler](Sammler.md#ein-p
 
 | Quelle | Linux | Windows |
 | --- | --- | --- |
-| Nginx | `/var/log/nginx/access.log` und `error.log` im selben Ordner | `C:\ProgramData\SmartPSA\nginx\access.log` und `error.log` im selben Ordner |
-| Apache | `/var/log/apache2/access.log` und `error.log` im selben Ordner | `C:\ProgramData\SmartPSA\apache\access.log` und `error.log` im selben Ordner |
-| Docker Events | `/var/log/smart-psa/docker.jsonl` oder die [Docker-CLI unter bestimmten Bedingungen](#docker-mit-einem-lesekonto) | `C:\ProgramData\SmartPSA\docker.jsonl` |
-| MQTT mit Mosquitto | `/var/log/mosquitto/mosquitto.log` | `C:\ProgramData\SmartPSA\mosquitto.log` |
-| Kubernetes-Audit | `/var/log/smart-psa/kubernetes.jsonl` | `C:\ProgramData\SmartPSA\kubernetes.jsonl` |
-| Keycloak-Ereignisse | `/var/log/smart-psa/keycloak.jsonl` | `C:\ProgramData\SmartPSA\keycloak.jsonl` |
+| Nginx | `/var/log/nginx/access.log` und `error.log` im selben Ordner | `C:\ProgramData\ArgusWacht\nginx\access.log` und `error.log` im selben Ordner |
+| Apache | `/var/log/apache2/access.log` und `error.log` im selben Ordner | `C:\ProgramData\ArgusWacht\apache\access.log` und `error.log` im selben Ordner |
+| Docker Events | `/var/log/arguswacht/docker.jsonl` oder die [Docker-CLI unter bestimmten Bedingungen](#docker-mit-einem-lesekonto) | `C:\ProgramData\ArgusWacht\docker.jsonl` |
+| MQTT mit Mosquitto | `/var/log/mosquitto/mosquitto.log` | `C:\ProgramData\ArgusWacht\mosquitto.log` |
+| Kubernetes-Audit | `/var/log/arguswacht/kubernetes.jsonl` | `C:\ProgramData\ArgusWacht\kubernetes.jsonl` |
+| Keycloak-Ereignisse | `/var/log/arguswacht/keycloak.jsonl` | `C:\ProgramData\ArgusWacht\keycloak.jsonl` |
 | Fail2Ban | `/var/log/fail2ban.log` | – |
 | IPBan | – | `C:\IPBan\logfile.txt` |
 
-Die festen Exportordner `/var/log/smart-psa/` und `C:\ProgramData\SmartPSA\` gelten auch für neue ArgusWacht-Dienste. Bestehende Exporte dort belassen.
+Fehlt die jeweilige Datei unter dem neuen Namen, prüfen die Sammler den [bisherigen Lesepfad](Linux-Migration.md#bestehende-protokollexporte). Existiert die neue Datei, hat sie Vorrang. Bei fehlenden Leserechten den Zugriff auf diese Datei und ihre übergeordneten Ordner prüfen.
 
 Für JSONL je Zeile ein UTF-8-Objekt mit abschließendem Zeilenumbruch verwenden. Die Formate stehen bei [Anwendungen und Keycloak](Anwendungen-und-Keycloak.md) sowie [MQTT, Docker und Kubernetes](MQTT-Docker-Kubernetes.md). Ein Kubernetes-Dienst auf einem Knoten belegt keinen Zugriff auf die Auditprotokolle der Steuerungsebene. Die MQTT-Datei erwartet Mosquitto mit Unix-Zeitstempeln. Für andere Broker den separaten MQTT-Auditstrom verwenden. Fail2Ban und IPBan ohne Zeitzonenangabe werden bei SSH in der Lokalzeit der Zentrale interpretiert.
 
@@ -43,26 +43,26 @@ Die SSH-Zusatzquellen haben eigene Lesepositionen. Nach einem Verbindungsabbruch
 
 ## Docker mit einem Lesekonto
 
-Für den Dauerbetrieb empfiehlt sich der Export auf dem Docker-Host. Die systemd-Vorlage `arguswacht-docker-events.service` im [Quellordner der Weboberfläche](../../internal/console/) ist auch unter **Docker → Docker ohne zusätzliche Kontorechte einrichten** verfügbar. Sie verwendet einen separaten privilegierten Prozess mit Zugriff auf den lokalen Docker-Socket. Die Datei enthält Ereignistyp, Aktion, Container-ID, Name und Zeitstempel. Befehlsargumente und zusätzliche Labels bleiben aus der Datei heraus.
+Für den Dauerbetrieb empfiehlt sich der Export auf dem Docker-Host. Die systemd-Vorlage [arguswacht-docker-events.service](../../internal/console/arguswacht-docker-events.service) ist auch unter **Docker → Docker ohne zusätzliche Kontorechte einrichten** verfügbar. Sie verwendet einen separaten privilegierten Prozess mit Zugriff auf den lokalen Docker-Socket. Die Datei enthält Ereignistyp, Aktion, Container-ID, Name und Zeitstempel. Befehlsargumente und zusätzliche Labels bleiben aus der Datei heraus.
 
-Der [Linux-Installer](Installation.md#dienstkonto-und-start) richtet den Export bei gewählter Docker-Quelle und laufender Docker Engine automatisch ein. Für einen bereits registrierten Client im Standardverzeichnis lässt sich die [Einrichtung nachholen](Installation.md#linux-clientdienst-reparieren).
+Der [Linux-Installer](Installation.md#dienstkonto-und-start) bereitet den Export bei laufender Docker Engine automatisch vor. Bei gewählter Docker-Quelle startet der Export sofort. Andernfalls könnt ihr [Docker in der Zentrale einschalten](Installation.md#docker-sammler-über-die-zentrale-einschalten). Für einen bereits registrierten Client lässt sich die Vorbereitung mit `./install.sh --enable-docker` nachholen.
 
-Läuft bereits `smart-psa-docker-events.service`, bleiben der Dienst und seine Rotation erhalten. Für dieselbe Datei nur einen Exportdienst betreiben.
+Läuft bereits ein Export, den bestehenden Dienst und seine Rotation prüfen. Bei einer [Umstellung auf ArgusWacht](Linux-Migration.md) kann das Skript den Standardexport übernehmen. Für dieselbe Quelle nur einen Exportdienst betreiben.
 
 Die folgenden Schritte beschreiben die manuelle Einrichtung auf einem Linux-Host mit systemd, Docker und einem vorhandenen Lesekonto `svc_monitor`. Den Kontonamen anpassen. Die Vorlage vor der Installation prüfen. Verzeichnis und Datei müssen unter Kontrolle der Administration stehen. Das Beispiel geht von einer neuen Einrichtung aus.
 
 ```sh
-sudo groupadd --system smart-psa-logs
-sudo usermod -aG smart-psa-logs svc_monitor
-sudo install -d -o root -g smart-psa-logs -m 0750 /var/log/smart-psa
-sudo touch /var/log/smart-psa/docker.jsonl
-sudo chown root:smart-psa-logs /var/log/smart-psa/docker.jsonl
-sudo chmod 0640 /var/log/smart-psa/docker.jsonl
+sudo groupadd --system arguswacht-logs
+sudo usermod -aG arguswacht-logs svc_monitor
+sudo install -d -o root -g arguswacht-logs -m 0750 /var/log/arguswacht
+sudo touch /var/log/arguswacht/docker.jsonl
+sudo chown root:arguswacht-logs /var/log/arguswacht/docker.jsonl
+sudo chmod 0640 /var/log/arguswacht/docker.jsonl
 sudo install -o root -g root -m 0644 arguswacht-docker-events.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now arguswacht-docker-events.service
 ```
 
-Danach das Dienstkonto neu verbinden und die Leserechte prüfen. Den Exportdienst mit `systemctl status arguswacht-docker-events.service` kontrollieren. Die logrotate-Konfiguration `arguswacht-docker-logrotate` im [Beispielordner](../../examples/) begrenzt die Aufbewahrung und öffnet die Datei nach Rotation durch einen Neustart des Exports neu. Bei Unterbrechungen des Exports können Ereignisse fehlen. Die IT muss Speicherplatz, Rotation und laufenden Export überwachen.
+Danach das Dienstkonto neu verbinden und die Leserechte prüfen. Den Exportdienst mit `systemctl status arguswacht-docker-events.service` kontrollieren. Die logrotate-Konfiguration [arguswacht-docker-logrotate](../../examples/arguswacht-docker-logrotate) begrenzt die Aufbewahrung und öffnet die Datei nach Rotation durch einen Neustart des Exports neu. Bei Unterbrechungen des Exports können Ereignisse fehlen. Die IT muss Speicherplatz, Rotation und laufenden Export überwachen.
 
 Nur bei Linux-SSH und fehlender Exportdatei prüft die Zentrale, ob `/usr/bin/docker` bereits über den lokalen Socket `/var/run/docker.sock` Ereignisse lesen kann. Der Monitor fordert keine höheren Rechte an. Die [Docker-Gruppe gewährt Rechte auf Root-Niveau](https://docs.docker.com/engine/install/linux-postinstall/). Dem Lesekonto dafür keine Docker-Gruppenmitgliedschaft geben. Die CLI-Abfrage nutzt die Serverzeit mit GNU `date` und prüft etwa alle fünf Sekunden ein Zeitfenster. Docker hält [nur die letzten 256 Ereignisse](https://docs.docker.com/reference/cli/docker/system/events/) bereit. Bei hoher Last und Ausfällen sind Lücken möglich, auch wenn durch Filter weniger Einträge zurückkommen. Um von der CLI auf einen neuen Dateiexport zu wechseln, die Docker-Quelle nach Einrichtung aus- und wieder einschalten.

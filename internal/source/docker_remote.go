@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	errDockerAccess = errors.New("Docker-Ereignisse nicht lesbar. Leseexport /var/log/smart-psa/docker.jsonl einrichten.")
+	errDockerAccess = errors.New("Docker-Ereignisse nicht lesbar. Leseexport /var/log/arguswacht/docker.jsonl einrichten.")
 	errDockerCursor = errors.New("Ungültige Docker-Leseposition.")
 	errDockerClock  = errors.New("Zeitstempel für Docker-Ereignisse ungültig. Serverzeit und GNU date prüfen.")
 	errDockerPage   = errors.New("Docker-Ereignisse unvollständig oder ungültig. Docker-CLI und Ausgabeformat prüfen.")

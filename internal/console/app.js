@@ -802,7 +802,7 @@ function sourceRow(h, id, names) {
   if (names.length) body.append(node('div', 'sourceUnits', names.join(', ')));
   if (webSources.includes(id)) {
     const path = h.platform === 'windows'
-      ? 'C:\\ProgramData\\SmartPSA\\' + id + '\\'
+      ? 'C:\\ProgramData\\ArgusWacht\\' + id + '\\'
       : '/var/log/' + (id === 'apache' ? 'apache2' : 'nginx') + '/';
     const docker = h.running_services?.docker?.includes(id);
     if (docker) {
@@ -824,7 +824,7 @@ function sourceRow(h, id, names) {
   if (id === 'docker')
     body.append(node('div', 'minor', 'Container-Ereignisse wie Start, Stopp und docker exec'));
   if (id === 'docker' && h.platform === 'windows')
-    body.append(node('div', 'minor', 'Der Docker-Export muss fortlaufend nach C:\\ProgramData\\SmartPSA\\docker.jsonl schreiben.'));
+    body.append(node('div', 'minor', 'Der Docker-Export muss fortlaufend nach C:\\ProgramData\\ArgusWacht\\docker.jsonl schreiben.'));
   if (id === 'docker' && managedDocker(h)) {
     body.append(dockerGuide());
   } else if (id === 'docker' && h.platform === 'linux' && !viewer()) {
@@ -833,7 +833,7 @@ function sourceRow(h, id, names) {
     download.href = '/downloads/arguswacht-docker-events.service';
     download.download = 'arguswacht-docker-events.service';
     help.append(node('summary', '', 'Docker ohne zusätzliche Kontorechte einrichten'),
-      node('p', '', 'Die IT kann Docker-Ereignisse mit einem eigenen privilegierten Exportdienst nach /var/log/smart-psa/docker.jsonl schreiben. Der Monitor braucht nur Leserechte auf diese Datei. Die Anleitung zur Installation und Logrotation steht in der README.'),
+      node('p', '', 'Die IT kann Docker-Ereignisse mit einem eigenen privilegierten Exportdienst nach /var/log/arguswacht/docker.jsonl schreiben. Der Monitor braucht nur Leserechte auf diese Datei. Die Anleitung zur Installation und Logrotation steht in der README.'),
       download);
     if (h.method === 'ssh')
       help.append(node('p', '', 'Fehlt die Exportdatei, versucht die Zentrale die lokale Docker-CLI mit den vorhandenen Rechten. Die Docker-Gruppe gewährt weitreichende Systemrechte.'));

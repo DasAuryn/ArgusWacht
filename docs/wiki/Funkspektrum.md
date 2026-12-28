@@ -83,7 +83,7 @@ Im Ordner des installierten Programms `./monitor meshstick-check` verwenden. Bei
 
 ### Linux
 
-Auf Debian oder Ubuntu das Paket `libusb-1.0-0` installieren. Bei einer neuen Installation mit systemd für Zentrale oder Client `./install.sh -meshstick` verwenden. Das richtet die Sichtbarkeit des USB-Busses im Dienst ein. Die Zugriffsrechte für passende Geräte über die [udev-Regel](../../examples/70-arguswacht-meshstick.rules) vergeben. Das folgende Beispiel gilt für den Client. Für die Zentrale in der ersten Zeile `dienst=arguswacht-server.service` setzen. Bei einer älteren Installation den bisherigen Dienstnamen `smart-psa-client.service` oder `smart-psa-server.service` verwenden.
+Auf Debian oder Ubuntu das Paket `libusb-1.0-0` installieren. Bei einer neuen Installation mit systemd für Zentrale oder Client `./install.sh -meshstick` verwenden. Das richtet die Sichtbarkeit des USB-Busses im Dienst ein. Die Zugriffsrechte für passende Geräte über die [udev-Regel](../../examples/70-arguswacht-meshstick.rules) vergeben. Das folgende Beispiel gilt für den Client. Für die Zentrale in der ersten Zeile `dienst=arguswacht-server.service` setzen. Bei einer älteren Installation den [bisherigen Dienstnamen](Linux-Migration.md#bisherige-namen) verwenden.
 
 ```sh
 dienst=arguswacht-client.service

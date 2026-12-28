@@ -54,7 +54,7 @@ Für einen Client ein eigenes Projekt auf dem Zielhost verwenden. Für die Beisp
 
 ```sh
 export ARGUSWACHT_LAN_IP=192.168.10.21
-export ARGUSWACHT_EXPORT_DIR=/var/log/smart-psa
+export ARGUSWACHT_EXPORT_DIR=/var/log/arguswacht
 export ARGUSWACHT_ROLE=client
 docker compose -f compose.yaml -f compose.client.yaml config --quiet
 docker compose -f compose.yaml -f compose.client.yaml up -d --build

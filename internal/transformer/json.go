@@ -17,8 +17,8 @@ import (
 
 const (
 	maxModelBytes  = 3 << 20
-	modelFormat    = "smart-psa-event-transformer-v1"
-	siteFormat     = "smart-psa-event-transformer-v2"
+	modelFormat    = "arguswacht-event-transformer-v1"
+	siteFormat     = "arguswacht-event-transformer-v2"
 	modelCopyright = "Copyright (c) 2026 Smart PSA GmbH"
 	modelLicense   = "SPDX-License-Identifier: MIT"
 )
@@ -65,8 +65,7 @@ type modelFile struct {
 
 func (m *Model) architecture() architecture {
 	return architecture{
-		// Keep the on-disk architecture identifier compatible with existing weights.
-		Name: "Smart PSA Event Transformer", Layers: 1, Window: Window, Width: Width, Heads: Heads, Hidden: Hidden,
+		Name: "ArgusWacht Event Transformer", Layers: 1, Window: Window, Width: Width, Heads: Heads, Hidden: Hidden,
 		Causal: true, Activation: "tanh", Precision: "float64", Layout: "row-major",
 	}
 }
@@ -194,6 +193,19 @@ func (t trainingInfo) valid(vocab int) bool {
 }
 
 func (f modelFile) model() (*Model, error) {
+	// Normalize only this value copy. Load still validates the original bytes
+	// and checksum, including the exact legacy format and architecture pair.
+	if f.Architecture.Name == "Smart PSA Event Transformer" {
+		switch f.Format {
+		case "smart-psa-event-transformer-v1":
+			f.Format = modelFormat
+		case "smart-psa-event-transformer-v2":
+			f.Format = siteFormat
+		default:
+			return nil, errors.New("unbekanntes Modellformat oder abweichende Architektur")
+		}
+		f.Architecture.Name = "ArgusWacht Event Transformer"
+	}
 	m := &Model{tokens: f.Vocabulary, training: f.Training}
 	if (f.Format != modelFormat && f.Format != siteFormat) || (f.Format == siteFormat) != (f.Transitions != nil) || f.Copyright != modelCopyright || f.License != modelLicense || f.Architecture != m.architecture() {
 		return nil, errors.New("unbekanntes Modellformat oder abweichende Architektur")

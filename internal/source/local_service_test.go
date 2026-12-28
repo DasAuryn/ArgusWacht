@@ -41,6 +41,68 @@ func TestLocalServiceFixedSources(t *testing.T) {
 	}
 }
 
+func TestExportAllowlist(t *testing.T) {
+	for _, platform := range []string{"linux", "windows"} {
+		current, legacy := "/var/log/arguswacht/", "/var/log/smart-psa/"
+		files := map[string]string{
+			"docker": "docker.jsonl", "json": "applications.jsonl", "keycloak": "keycloak.jsonl", "kubernetes": "kubernetes.jsonl",
+		}
+		if platform == "windows" {
+			current, legacy = `C:\ProgramData\ArgusWacht\`, `C:\ProgramData\SmartPSA\`
+			files["mqtt"] = "mosquitto.log"
+			files["nginx"], files["apache"] = `nginx\access.log`, `apache\access.log`
+		}
+		for kind, file := range files {
+			if LocalServicePath(platform, kind) != current+file || LegacyServicePath(platform, kind) != legacy+file {
+				t.Errorf("unexpected %s export for %s", platform, kind)
+			}
+		}
+		for _, kind := range []string{"native", "ipban", "fail2ban", "../docker", "unknown", "nginx-error"} {
+			if LegacyServicePath(platform, kind) != "" {
+				t.Errorf("unexpected fallback for %s", kind)
+			}
+		}
+		if RemoteLogPath(platform, "json") != "" {
+			t.Fatal("local JSON exports must not be readable over SSH")
+		}
+	}
+}
+
+func TestResolveLocalExport(t *testing.T) {
+	dir := t.TempDir()
+	current, old := filepath.Join(dir, "current"), filepath.Join(dir, "old")
+	if _, err := resolveLocalPath(current, old); !errors.Is(err, ErrRemoteLogMissing) {
+		t.Fatal(err)
+	}
+	for _, want := range []string{old, current} {
+		if err := os.WriteFile(want, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := resolveLocalPath(current, old); err != nil || got != want {
+			t.Fatalf("got %q, want %q: %v", got, want, err)
+		}
+	}
+	if _, err := resolveLocalPath(dir, old); !errors.Is(err, ErrRemoteLogRead) {
+		t.Fatal("an invalid primary file must not enable fallback")
+	}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		closed := filepath.Join(dir, "private")
+		if err := os.Mkdir(closed, 0000); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(closed, 0700)
+		if _, err := resolveLocalPath(filepath.Join(closed, "docker.jsonl"), old); !errors.Is(err, ErrRemoteLogRead) {
+			t.Fatal("access denied must not enable fallback")
+		}
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(current, link); err == nil {
+		if _, err := resolveLocalPath(link, old); !errors.Is(err, ErrRemoteLogRead) {
+			t.Fatal("a symlink must not enable fallback")
+		}
+	}
+}
+
 func TestLocalServiceCheckpoint(t *testing.T) {
 	for _, tc := range []struct{ kind, line, action string }{
 		{"docker", `{"Type":"container","Action":"exec_start: secret","Actor":{"ID":"test"},"time":1767225600}`, "exec_start"},

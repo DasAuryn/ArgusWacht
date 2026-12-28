@@ -11,7 +11,7 @@ services:
     volumes:
       - type: bind
         source: ${ARGUSWACHT_EXPORT_DIR:?Set the absolute host path for the selected exports}
-        target: /var/log/smart-psa
+        target: /var/log/arguswacht
         read_only: true
         bind:
           create_host_path: false

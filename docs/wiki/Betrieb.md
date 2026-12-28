@@ -21,10 +21,10 @@
 Eine Meldung wie `activating (auto-restart)` bedeutet, dass systemd den Dienst bereits erneut zu starten versucht. Zuerst auf der **Linux-Zentrale** den installierten Dienst bestimmen.
 
 ```sh
-systemctl list-unit-files arguswacht-server.service smart-psa-server.service
+systemctl list-unit-files '*-server.service'
 ```
 
-In der ersten Zeile des folgenden Blocks bei einer älteren Installation `dienst=smart-psa-server.service` einsetzen. Einen abweichenden Webport anpassen. Die Prüfung verändert den Dienstzustand nicht.
+In der ersten Zeile bei einer älteren Installation den [registrierten Dienstnamen](Linux-Migration.md#bisherige-namen) einsetzen. Einen abweichenden Webport anpassen. Die Prüfung verändert den Dienstzustand nicht.
 
 ```sh
 dienst=arguswacht-server.service
@@ -39,7 +39,7 @@ curl --noproxy '*' -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:87
 
 ### Client-Adresse oder Zertifikat passt nicht
 
-Eine fehlerhafte Adresse für den Sammlereingang auf TCP 9443 kann auch den Start der Webverwaltung verhindern. Im Beispiel den bei der Installation angegebenen DNS-Namen ohne Port einsetzen. Bei älteren Installationen den Zertifikatspfad auf `/opt/smart-psa-server` anpassen.
+Eine fehlerhafte Adresse für den Sammlereingang auf TCP 9443 kann auch den Start der Webverwaltung verhindern. Im Beispiel den bei der Installation angegebenen DNS-Namen ohne Port einsetzen. Den Pfad zum Zertifikat an den tatsächlichen Installationsordner anpassen.
 
 ```sh
 name=zentrale.wache.example

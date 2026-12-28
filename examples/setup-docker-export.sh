@@ -18,7 +18,19 @@ trusted() {
     esac
 }
 directory() { trusted "$1"; [ -d "$1" ] || fail "Verzeichnis fehlt ($1)."; }
-as_reader() { /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs /usr/bin/test "$@"; }
+# Some standalone test implementations ignore named ACL entries. Exercise
+# directory traversal and file opens as the reader, without consuming data.
+as_reader() {
+    # shellcheck disable=SC2016
+    /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs /bin/sh -eu -c '
+        case "$1" in
+            -x) CDPATH= cd -P "$2" ;;
+            -r) : < "$2" ;;
+            "!") [ "$2" = -w ] && [ -S "$3" ] && [ ! -w "$3" ] ;;
+            *) exit 2 ;;
+        esac
+    ' sh "$@"
+}
 
 [ "$(id -u)" = 0 ] || fail 'Die Vorbereitung des Docker-Exports benötigt root.'
 [ "$#" = 1 ] || [ "$#" = 2 ] || fail 'Dienstkonto angeben.'
@@ -31,7 +43,7 @@ case "$prefix" in
     *) fail 'Unbekannter Docker-Dienst.' ;;
 esac
 
-logs=/var/log/smart-psa
+logs=/var/log/$prefix
 file=$logs/docker.jsonl
 unit=$prefix-docker-events.service
 target=/etc/systemd/system/$unit
@@ -64,14 +76,14 @@ socket=$run/docker.sock
 
 [ -x /usr/bin/setfacl ] && [ -x /usr/bin/getfacl ] ||
     fail "Paket acl installieren und im Installationsordner /bin/sh ./setup-docker-export.sh $account erneut aufrufen."
-[ -x /usr/bin/setpriv ] && [ -x /usr/bin/test ] || fail 'setpriv aus util-linux und GNU coreutils installieren.'
+[ -x /usr/bin/setpriv ] || fail 'setpriv aus util-linux installieren.'
 command -v logrotate >/dev/null || fail 'Vor der Einrichtung logrotate installieren.'
 [ -x /usr/bin/systemctl ] || fail 'Dieser Export benötigt systemd.'
 uid=$(id -u "$account") || fail 'Dienstkonto fehlt.'
 gid=$(id -g "$account") || fail 'Primäre Gruppe fehlt.'
 [ "$uid" -gt 0 ] && [ "$gid" -gt 0 ] || fail 'Ein Dienstkonto ohne root-Rechte verwenden.'
 as_reader -x /var/log || fail 'Das Dienstkonto muss /var/log betreten können.'
-if as_reader -w "$socket"; then fail 'Das gewählte Konto kann bereits auf Docker zugreifen. Ein separates Lesekonto verwenden.'; fi
+as_reader ! -w "$socket" || fail 'Docker-Socket prüfen. Ein separates Lesekonto ohne Docker-Zugriff verwenden.'
 
 directory .
 for src in "./$unit" "./$prefix-docker-logrotate"; do
@@ -131,12 +143,12 @@ as_reader -r "$logtmp" || fail 'Leserecht auf den neuen Export konnte nicht best
 cat "./$unit" >"$unittmp"
 # Replace the shared group with a private file and an explicit per-user ACL.
 # The same restriction is restored before the exporter reopens each new file.
-awk -v file="$file" -v acl="$acl" '
-    $0 == "    create 0640 root smart-psa-logs" { create++; print "    create 0600 root root"; next }
+awk -v file="$file" -v logs="$logs" -v acl="$acl" '
+    $0 == "    create 0640 root arguswacht-logs" { create++; print "    create 0600 root root"; next }
     $0 == "    postrotate" {
         post++
         print
-        print "        [ ! -L /var ] && [ ! -L /var/log ] && [ ! -L /var/log/smart-psa ] || exit 1"
+        print "        [ ! -L /var ] && [ ! -L /var/log ] && [ ! -L " logs " ] || exit 1"
         print "        [ ! -L " file " ] && [ -f " file " ] || exit 1"
         print "        [ \"$(/usr/bin/stat -c %u:%h " file ")\" = 0:1 ] || exit 1"
         print "        /usr/bin/setfacl --set=" acl " " file " || exit 1"

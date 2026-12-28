@@ -343,7 +343,7 @@ func TestInstallationServiceSources(t *testing.T) {
 			t.Fatalf("unexpected unit %s: %v", unit, err)
 		}
 		script, err := os.ReadFile(filepath.Join(dir, "register-service.sh"))
-		if err != nil || !bytes.Contains(script, []byte("role='"+tc.role+"'")) || bytes.Contains(script, []byte("@LOGFILES@")) || bytes.Contains(script, []byte("logs='/var/log/smart-psa/docker.jsonl")) != tc.docker {
+		if err != nil || !bytes.Contains(script, []byte("role='"+tc.role+"'")) || bytes.Contains(script, []byte("@LOGFILES@")) || bytes.Contains(script, []byte("logs='/var/log/arguswacht/docker.jsonl")) != tc.docker {
 			t.Errorf("incorrect service script for %v", tc)
 		}
 		for _, file := range []string{"setup-docker-export.sh", "arguswacht-docker-events.service", "arguswacht-docker-logrotate"} {

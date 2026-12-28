@@ -97,8 +97,8 @@ func TestWebSSHFilesAndPrivacy(t *testing.T) {
 	for _, tc := range []struct{ platform, kind, base, notice string }{
 		{"linux", "nginx", "/var/log/nginx/", nginxShutdown},
 		{"linux", "apache", "/var/log/apache2/", apacheStartup},
-		{"windows", "nginx", `C:\ProgramData\SmartPSA\nginx\`, nginxShutdown},
-		{"windows", "apache", `C:\ProgramData\SmartPSA\apache\`, apacheStartup},
+		{"windows", "nginx", `C:\ProgramData\ArgusWacht\nginx\`, nginxShutdown},
+		{"windows", "apache", `C:\ProgramData\ArgusWacht\apache\`, apacheStartup},
 	} {
 		t.Run(tc.platform+"-"+tc.kind, func(t *testing.T) {
 			accessPath, errorPath := tc.base+"access.log", tc.base+"error.log"

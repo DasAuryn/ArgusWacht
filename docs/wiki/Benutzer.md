@@ -57,12 +57,11 @@ Ohne `-user` gilt der Reset für den Inhaber. Damit lässt sich auch die erste P
 
 **Linux-Systemdienst.** Auf der Zentrale den Befehl ausführen, der zum vorhandenen Dienst und dessen Installationsordner passt. Im Standardfall ist das aus jedem Ordner möglich. Das Programm läuft dabei unter dem Dienstkonto und behält die Dateirechte der Benutzerverwaltung bei.
 
-| Dienst | Inhaberpasswort zurücksetzen |
-| --- | --- |
-| `arguswacht-server.service` | `sudo -u arguswacht-server /opt/arguswacht-server/monitor reset-password` |
-| Älterer Dienst `smart-psa-server.service` | `sudo -u smart-psa-server /opt/smart-psa-server/monitor reset-password` |
+```sh
+sudo -u arguswacht-server /opt/arguswacht-server/monitor reset-password
+```
 
-Bei einem eigenen Dienstkonto oder Programmordner die Werte mit `systemctl show arguswacht-server.service -p User -p ExecStart` ermitteln und im Befehl anpassen. Bei einer älteren Installation den bisherigen Dienstnamen einsetzen.
+Bei einem eigenen Dienstkonto oder Programmordner die Werte mit `systemctl show arguswacht-server.service -p User -p ExecStart` ermitteln und im Befehl anpassen. Bei älteren Installationen den [bisherigen Dienstnamen, das Konto und den Pfad](Linux-Migration.md#bisherige-namen) einsetzen.
 
 **Installation im eigenen Benutzerkonto.** Im Ordner mit der Programmdatei den folgenden Befehl ausführen. Wie bei `start` findet das Programm die Installation neben der Programmdatei oder im Unterordner `arguswacht-data/`.
 

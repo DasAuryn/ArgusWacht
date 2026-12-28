@@ -89,6 +89,7 @@ case ${1:-} in
         cat <<'HELP'
 ./install.sh [--no-service] [Optionen für monitor install]
 ./install.sh --repair
+./install.sh --migrate-arguswacht client|server
 ./install.sh --enable-docker
 ./install.sh --update-client
 ./install.sh --update-server [-web-ip PRIVATE_LAN_IP]
@@ -108,6 +109,9 @@ case ${1:-} in
   --no-service     Im Benutzerkonto ohne Dienst und ohne sudo installieren.
   --repair         Registrierten Linux-Client im Standardordner unter /opt
                    samt gewähltem Docker-Export ohne neue Kopplung aktivieren.
+  --migrate-arguswacht client|server
+                   Linux-Standarddienst samt Konto und Ordner mit Sicherung
+                   auf ArgusWacht umstellen. Unterbricht kurz die Überwachung.
   --enable-docker  Lokalen Docker-Export für die Freigabe in der Zentrale
                    vorbereiten. Der systemd-Client läuft dabei weiter.
   --update-client  Bestehenden systemd-Client einmalig für zentrale Updates
@@ -141,6 +145,12 @@ HELP
     --update-client)
         (( $# == 1 )) && [[ $(uname -s) == Linux ]] || fail '--update-client allein auf Linux verwenden.'
         update=client ;;
+    --migrate-arguswacht)
+        [[ $# == 2 && ( $2 == client || $2 == server ) && $(uname -s) == Linux ]] ||
+            fail 'Aufruf auf Linux mit systemd: ./install.sh --migrate-arguswacht client|server'
+        source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+        as_admin /bin/bash "$source_dir/examples/migrate-linux.sh" "$2"
+        exit 0 ;;
     --repair|--enable-docker)
         (( $# == 1 )) || fail "$1 allein aufrufen."
         [[ $(uname -s) == Linux ]] || fail "$1 erfordert Linux mit systemd."

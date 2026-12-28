@@ -28,7 +28,8 @@ func TestDockerProbeHasNoSideEffects(t *testing.T) {
 		calls := 0
 		_, err := r.poll(t.Context(), target, func(_ context.Context, cmd string) ([]byte, error) {
 			calls++
-			if calls == 1 && strings.Contains(cmd, "/var/log/smart-psa/docker.jsonl") {
+			if calls == 1 && strings.Contains(cmd, "/var/log/arguswacht/docker.jsonl") ||
+				calls == 2 && strings.Contains(cmd, "/var/log/smart-psa/docker.jsonl") {
 				return []byte("missing\n"), nil
 			}
 			if !strings.Contains(cmd, "/usr/bin/docker ") || strings.Contains(cmd, "sudo") {
@@ -39,11 +40,47 @@ func TestDockerProbeHasNoSideEffects(t *testing.T) {
 			}
 			return []byte("1760000000.000000000\n"), nil
 		}, nil, nil)
-		if calls != 2 || (err != nil) != denied || err != nil && strings.Contains(r.errorText("linux", err), "sensitive") {
+		if calls != 3 || (err != nil) != denied || err != nil && strings.Contains(r.errorText("linux", err), "sensitive") {
 			t.Fatal(calls, err)
 		}
 		if data, err := os.ReadFile(saved); err != nil || string(data) != "old" {
 			t.Fatal("probe touched cursor")
+		}
+	}
+}
+
+func TestDockerSSHExportSelection(t *testing.T) {
+	const primary = "/var/log/arguswacht/docker.jsonl"
+	const legacy = "/var/log/smart-psa/docker.jsonl"
+	for _, tc := range []struct {
+		currentMissing, denied bool
+		want                   string
+	}{
+		{false, false, primary}, {true, false, legacy},
+		{false, true, primary}, {true, true, legacy},
+	} {
+		reader := inputReader{in: control.SSHInput{Kind: "docker", Probe: time.Now()}}
+		attempts := 0
+		_, err := reader.poll(t.Context(), control.Target{Platform: "linux"}, func(_ context.Context, cmd string) ([]byte, error) {
+			attempts++
+			if attempts == 1 && tc.currentMissing && strings.Contains(cmd, primary) {
+				return []byte("missing\n"), nil
+			}
+			if !strings.Contains(cmd, tc.want) || strings.Contains(cmd, "/usr/bin/docker ") {
+				t.Fatal("unexpected fallback after a read error")
+			}
+			if tc.denied {
+				return nil, os.ErrPermission
+			}
+			return []byte("size 0\n"), nil
+		}, nil, nil)
+		text := reader.description("linux")
+		if err != nil {
+			text = reader.errorText("linux", err)
+		}
+		if (err != nil) != tc.denied || !strings.Contains(text, tc.want) || reader.dockerCLI ||
+			attempts != 1 && !tc.currentMissing || attempts != 2 && tc.currentMissing {
+			t.Fatalf("unexpected selection %q after %d attempts", text, attempts)
 		}
 	}
 }

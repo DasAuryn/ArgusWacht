@@ -20,7 +20,9 @@ Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installier
 
 Für eine neue Zentrale legt `./install.sh -owner leitung` den Inhabernamen fest. Standard ist `admin`. Ab `v0.1.0-rc.5` enthält `private/admin-password.txt` im Installationsordner einen einmaligen **Einrichtungscode**. Prüft unter **Owner-Passwort festlegen** den angezeigten Inhabernamen. Gebt den Code und zweimal euer eigenes Passwort ein. Es muss sich vom Code unterscheiden, mindestens 16 Zeichen lang sein und darf höchstens 1024 Byte umfassen. Danach seid ihr direkt angemeldet und könnt [persönliche Konten einrichten](docs/wiki/Benutzer.md).
 
-**Nach der Linux-Installation** läuft die Zentrale als Dienst. Öffnet die [Webverwaltung auf dem Server oder im LAN](docs/wiki/Installation.md#linux-zentrale-öffnen). `./monitor` im geklonten Projektordner ist dafür kein weiterer Installationsschritt. Für ältere Linux-Dienste gibt es einen [einmaligen Update-Befehl](docs/wiki/Updates.md#linux-zentrale-aktualisieren).
+**Nach der Linux-Installation** läuft die Zentrale als Dienst. Öffnet die [Webverwaltung auf dem Server oder im LAN](docs/wiki/Installation.md#linux-zentrale-öffnen). Ein manueller Start mit `./monitor` im Projektordner entfällt. Für ältere Linux-Dienste gibt es einen [einmaligen Update-Befehl](docs/wiki/Updates.md#linux-zentrale-aktualisieren).
+
+**Bestehende Linux-Installationen** behalten beim Update ihre bisherigen Namen. Ab `v0.1.0-rc.7` könnt ihr [Dienste, Konten und Ordner auf ArgusWacht umstellen](docs/wiki/Linux-Migration.md). Aktualisiert zuerst die Zentrale und dann die Clients. Plant für die freiwillige Umstellung ein Wartungsfenster ein.
 
 Unter **Server → Server-Updates** können Inhaber und Administratoren [neue Versionen der Zentrale freigeben](docs/wiki/Updates.md). Die Zentrale prüft beim Start und alle sechs Stunden die [GitHub-Releases](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases).
 

@@ -160,10 +160,16 @@ else
     chmod 0644 "$unit"
 fi
 
+# Use the shell's access check with supplementary groups and POSIX ACLs.
+# shellcheck disable=SC2016
+reader_can_read() {
+    runuser -u "$account" -- /bin/sh -c '[ -r "$1" ]' sh "$1"
+}
+
 grant_log_read() {
     file=$1
     [ -f "$file" ] && [ ! -L "$file" ] && [ "$(realpath -e "$file")" = "$file" ] || return 1
-    if runuser -u "$account" -- test -r "$file"; then return 0; fi
+    if reader_can_read "$file"; then return 0; fi
     [ "$mode" = -NewAccount ] || return 1
     # Keep custom ACLs intact and only touch regular, single-link logs under
     # administrator-controlled directories. Rotation may create a new file.
@@ -176,7 +182,7 @@ grant_log_read() {
     [ "$(stat -c %h "$file")" = 1 ] || return 1
     existing=$(getfacl -csp "$file") || return 1
     [ -z "$existing" ] || return 1
-    setfacl -m "u:$uid:r--" "$file" && runuser -u "$account" -- test -r "$file"
+    setfacl -m "u:$uid:r--" "$file" && reader_can_read "$file"
 }
 
 # Install only missing utilities. Never install brokers, Docker Engine or
@@ -208,7 +214,7 @@ exporter=$prefix-docker-events.service
 watcher=$prefix-docker-events.path
 watch_unit=/etc/systemd/system/$watcher
 export_unit=/etc/systemd/system/$exporter
-export_log=/var/log/smart-psa/docker.jsonl
+export_log=/var/log/$prefix/docker.jsonl
 export_state=none
 prepare=no
 need_acl=no
@@ -226,10 +232,10 @@ if [ "$mode" = --enable-docker ]; then
         [ -f "$src" ] && [ ! -L "$src" ] && [ -s "$src" ] || fail 'Vollständiges ArgusWacht-Quellverzeichnis verwenden.'
     done
     sed -n p "$source_dir/setup-docker-export.sh" >"$templates/setup-docker-export.sh"
-    sed "s/arguswacht-docker-events.service/$exporter/g" "$source_dir/arguswacht-docker-logrotate" >"$templates/$prefix-docker-logrotate"
+    sed "s/arguswacht-docker-events.service/$exporter/g;s@/arguswacht/docker.jsonl@/$prefix/docker.jsonl@g" "$source_dir/arguswacht-docker-logrotate" >"$templates/$prefix-docker-logrotate"
     label=ArgusWacht
     if [ "$prefix" = smart-psa ]; then label='Smart PSA'; fi
-    sed "s/Description=ArgusWacht Docker/Description=$label Docker/" \
+    sed "s/Description=ArgusWacht Docker/Description=$label Docker/;s@/arguswacht/docker.jsonl@/$prefix/docker.jsonl@g" \
         "$source_dir/../internal/console/arguswacht-docker-events.service" >"$templates/$exporter"
 fi
 
@@ -276,9 +282,19 @@ mark_provisioned() {
 }
 
 if [ "$role" = client ]; then
+    resolved=''
+    for path in $logs; do
+        case "$path" in
+            /var/log/arguswacht/*.jsonl)
+                previous=/var/log/smart-psa/${path##*/}
+                if [ ! -e "$path" ] && [ ! -L "$path" ] && [ -f "$previous" ]; then path=$previous; fi ;;
+        esac
+        resolved="$resolved $path"
+    done
+    logs=$resolved
     if [ "$mode" = -NewAccount ]; then
         for path in $logs; do
-            if [ -f "$path" ] && [ ! -L "$path" ] && ! runuser -u "$account" -- test -r "$path"; then
+            if [ -f "$path" ] && [ ! -L "$path" ] && ! reader_can_read "$path"; then
                 need_acl=yes
                 break
             fi
@@ -307,11 +323,12 @@ if [ "$role" = client ]; then
             printf 'Leserechte für %s manuell prüfen · %s\n' "$account" "$path" >&2
         fi
     done
+    # shellcheck disable=SC2016
     if [ -f "$templates/setup-docker-export.sh" ] && trusted_file "$export_log"; then
         if trusted_file "$export_unit" && trusted_file "$templates/$exporter" && cmp -s "$templates/$exporter" "$export_unit"; then
             if [ "$(realpath -e "$export_log")" = "$export_log" ] && [ "$(stat -c %u:%h "$export_log")" = 0:1 ] &&
-                runuser -u "$account" -- test -r "$export_log" &&
-                runuser -u "$account" -- test ! -w /var/run/docker.sock && prepare_watcher; then
+                runuser -u "$account" -- /bin/sh -c ': < "$1"' sh "$export_log" &&
+                runuser -u "$account" -- /bin/sh -c '[ -S "$1" ] && [ ! -w "$1" ]' sh /var/run/docker.sock && prepare_watcher; then
                 export_state=activate
             else
                 printf 'Docker-Export für %s, Dateirechte und Pfadüberwachung prüfen.\n' "$account" >&2

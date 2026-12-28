@@ -37,7 +37,7 @@ func RemoteLogPath(platform, kind string) string {
 		case "apache":
 			return "/var/log/apache2/access.log"
 		case "docker", "kubernetes", "keycloak":
-			return "/var/log/smart-psa/" + kind + ".jsonl"
+			return "/var/log/arguswacht/" + kind + ".jsonl"
 		case "mqtt":
 			return "/var/log/mosquitto/mosquitto.log"
 		case "fail2ban":
@@ -46,11 +46,11 @@ func RemoteLogPath(platform, kind string) string {
 	case "windows":
 		switch kind {
 		case "nginx", "apache":
-			return `C:\ProgramData\SmartPSA\` + kind + `\access.log`
+			return `C:\ProgramData\ArgusWacht\` + kind + `\access.log`
 		case "docker", "kubernetes", "keycloak":
-			return `C:\ProgramData\SmartPSA\` + kind + ".jsonl"
+			return `C:\ProgramData\ArgusWacht\` + kind + ".jsonl"
 		case "mqtt":
-			return `C:\ProgramData\SmartPSA\mosquitto.log`
+			return `C:\ProgramData\ArgusWacht\mosquitto.log`
 		case "ipban":
 			return `C:\IPBan\logfile.txt`
 		}
@@ -60,10 +60,26 @@ func RemoteLogPath(platform, kind string) string {
 
 // RemoteLog belongs to one target and one source. Only the cursor is persisted.
 type RemoteLog struct {
+	legacy  bool
 	mqtt    mosquittoParser
 	started map[string]bool
 	recent  []string
 	next    int
+}
+
+// LogPath reports the actual fixed path used by the latest SSH read.
+func (r *RemoteLog) LogPath(platform, kind string, errorLog bool) string {
+	path := RemoteLogPath(platform, kind)
+	if path != "" && r.legacy {
+		path = LegacyServicePath(platform, kind)
+	}
+	if errorLog {
+		if !event.IsWeb(kind) || path == "" {
+			return ""
+		}
+		return strings.TrimSuffix(path, "access.log") + "error.log"
+	}
+	return path
 }
 
 func remoteLogOffset(kind, cursor string) (int64, error) {
@@ -100,7 +116,10 @@ func servicePageLimit(kind, cursor string) int64 {
 // Subsequent calls include this overlap plus at most one page of new data.
 const linuxLogRead = `LC_ALL=C; export LC_ALL; f='%s'; o=%d; limit=%d;
 [ ! -L "$f" ] || exit 1
-[ -e "$f" ] || { printf 'missing\n'; exit 0; }
+[ -e "$f" ] || {
+  reason=$(/usr/bin/stat -L "$f" 2>&1) && exit 1
+  case "$reason" in *'No such file or directory'*) printf 'missing\n'; exit 0;; *) exit 1;; esac
+}
 [ -f "$f" ] || exit 1
 exec 3<"$f" || exit 1
 n=$(/usr/bin/stat -Lc %%s /proc/self/fd/3) || exit 1
@@ -117,8 +136,8 @@ count=$((n-o))
 // so log encodings, CRLFs and byte positions are preserved across the wire.
 const windowsLogRead = `powershell.exe -NoLogo -NoProfile -NonInteractive -Command "` +
 	`$ErrorActionPreference='Stop'; $p='%s'; $o=[long]%d; $limit=%d; $out=[Console]::OpenStandardOutput(); ` +
-	`if (![IO.File]::Exists($p)) { [Console]::WriteLine('missing'); exit 0 }; ` +
-	`if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { exit 1 }; ` +
+	`try { $attr=[IO.File]::GetAttributes($p) } catch [IO.FileNotFoundException],[IO.DirectoryNotFoundException] { [Console]::WriteLine('missing'); exit 0 } catch { exit 1 }; ` +
+	`if ($attr -band [IO.FileAttributes]'ReparsePoint, Directory, Device') { exit 1 }; ` +
 	`$f=[IO.File]::Open($p,'Open','Read',([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)); try { ` +
 	`$n=$f.Length; [Console]::WriteLine('size '+$n); [Console]::Out.Flush(); ` +
 	`if ($o -lt 0) { $o=$n }; if ($o -le $n) { ` +
@@ -126,11 +145,16 @@ const windowsLogRead = `powershell.exe -NoLogo -NoProfile -NonInteractive -Comma
 	`$b=New-Object byte[] 65536; while ($left -gt 0) { $r=$f.Read($b,0,[Math]::Min(65536,[int]$left)); ` +
 	`if (!$r) { exit 1 }; $out.Write($b,0,$r); $left-=$r } } } finally { $f.Dispose() }"`
 
-func remoteLogPage(ctx context.Context, platform, kind, cursor string, archive, errorLog bool, execute func(context.Context, string) ([]byte, error)) (banPage, bool, error) {
+func (r *RemoteLog) remoteLogPage(ctx context.Context, platform, kind, cursor string, archive, errorLog bool, execute func(context.Context, string) ([]byte, error)) (banPage, bool, error) {
 	var p banPage
-	path := RemoteLogPath(platform, kind)
+	// Select one export root. Neither rotation nor a missing error.log
+	// permits combining two different installations.
+	primary := !archive && !errorLog
+	if primary {
+		r.legacy = false
+	}
+	path := r.LogPath(platform, kind, errorLog)
 	if errorLog {
-		path = WebErrorPath(platform, kind)
 		kind += "-error"
 	}
 	if path == "" {
@@ -139,6 +163,18 @@ func remoteLogPage(ctx context.Context, platform, kind, cursor string, archive, 
 	if archive {
 		path += ".1"
 	}
+	p, more, err := readRemotePage(ctx, platform, kind, path, cursor, execute)
+	if primary && err == ErrRemoteLogMissing {
+		if legacy := LegacyServicePath(platform, kind); legacy != "" {
+			p, more, err = readRemotePage(ctx, platform, kind, legacy, cursor, execute)
+			r.legacy = err != ErrRemoteLogMissing
+		}
+	}
+	return p, more, err
+}
+
+func readRemotePage(ctx context.Context, platform, kind, path, cursor string, execute func(context.Context, string) ([]byte, error)) (banPage, bool, error) {
+	var p banPage
 	offset, err := remoteLogOffset(kind, cursor)
 	if err != nil {
 		return p, false, err
@@ -239,13 +275,13 @@ func (r *RemoteLog) rememberStart(id string) {
 func (r *RemoteLog) Poll(ctx context.Context, platform, kind, cursor string, execute func(context.Context, string) ([]byte, error), emit func(string, *event.Record) error) (bool, error) {
 	if event.IsWeb(kind) {
 		return pollWeb(ctx, kind, cursor, func(pos string, errorLog, archive bool) (banPage, bool, error) {
-			return remoteLogPage(ctx, platform, kind, pos, archive, errorLog, execute)
+			return r.remoteLogPage(ctx, platform, kind, pos, archive, errorLog, execute)
 		}, emit)
 	}
-	p, more, err := remoteLogPage(ctx, platform, kind, cursor, false, false, execute)
+	p, more, err := r.remoteLogPage(ctx, platform, kind, cursor, false, false, execute)
 	archive := err == ErrRemoteLogGap && platform == "linux"
 	if archive {
-		p, more, err = remoteLogPage(ctx, platform, kind, cursor, true, false, execute)
+		p, more, err = r.remoteLogPage(ctx, platform, kind, cursor, true, false, execute)
 		if err != nil && ctx.Err() == nil {
 			return false, ErrRemoteLogGap
 		}
@@ -263,7 +299,7 @@ func (r *RemoteLog) consumePage(ctx context.Context, kind, cursor string, p banP
 		return false, ctx.Err()
 	}
 	if cursor == "" {
-		*r = RemoteLog{}
+		*r = RemoteLog{legacy: r.legacy}
 		return false, emit(banCursor(kind, p.base, p.data), nil)
 	}
 	end := p.start + bytes.LastIndexByte(p.data[p.start:], '\n') + 1

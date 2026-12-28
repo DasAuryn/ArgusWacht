@@ -9,7 +9,7 @@ Mit ArgusWacht überwachen Feuerwehren und Leitstellen ihre IT vor Ort. Die Soft
 
 Für eine Testinstallation mit fertigen Paketen sind die [Paketwahl, Abnahme und Wiederherstellung](Rollout.md) beschrieben.
 
-**Schon installiert?** [Linux-Zentrale öffnen](Installation.md#linux-zentrale-öffnen) · [Bestehende Installation aktualisieren](Updates.md) · [Startprobleme beheben](Betrieb.md#linux-zentrale-startet-immer-wieder)
+**Schon installiert?** [Linux-Zentrale öffnen](Installation.md#linux-zentrale-öffnen) · [Bestehende Installation aktualisieren](Updates.md) · [Linux-Dienste auf ArgusWacht umstellen](Linux-Migration.md) · [Startprobleme beheben](Betrieb.md#linux-zentrale-startet-immer-wieder)
 
 ## Zentrale starten
 
