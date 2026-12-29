@@ -1932,9 +1932,9 @@ const spectrum = (() => {
       'Buchstaben, Ziffern, Leerzeichen, Punkte, Klammern, Binde- und Unterstriche verwenden.');
     f.port.required = b.enabled;
     const taken = b.enabled && b.port && view.bands.find(x => x.id !== b.id && x.enabled && x.node === b.node && x.port === b.port);
-    const validPort = /^usb-(?:0|[1-9]\d{0,2})-[1-9]\d{0,2}(?:\.[1-9]\d{0,2}){0,6}$/.test(b.port) &&
-      b.port.slice(4).split(/[.-]/).every(part => Number(part) <= 255);
-    f.port.setCustomValidity(b.port && !validPort ? 'USB-Port im Format usb-1-2.4 eingeben.' :
+    const validPort = /^usb-(?:0|[1-9]\d{0,2}|w[0-9a-f]{16})-[1-9]\d{0,2}(?:\.[1-9]\d{0,2}){0,6}$/.test(b.port) &&
+      b.port.slice(4).split(/[.-]/).every(part => part.startsWith('w') || Number(part) <= 255);
+    f.port.setCustomValidity(b.port && !validPort ? 'USB-Port wie usb-1-2.4 oder usb-w0123456789abcdef-2.4 eingeben.' :
       taken ? 'Dieser Port misst bereits das Band „' + taken.name + '“.' : '');
     f.alarm_seconds.setCustomValidity(b.alarm_seconds <= b.warn_seconds ? 'Der Alarm muss später als die Warnung erfolgen.' : '');
     return b;
